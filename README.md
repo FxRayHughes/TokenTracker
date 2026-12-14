@@ -48,29 +48,39 @@ maplex/rebuild-patches.sh v1.4.9 --export-only
 
 ## How releases happen
 
-1. `follow-upstream.yml` runs every 6 hours and can also be started manually:
-   - It reads upstream `releases/latest`.
-   - If this fork has no published release with the same tag, it dry-runs the overlay against that tag.
-   - It then dispatches `release.yml` with the **same version number**.
-2. `release.yml`:
-   - Checks out the upstream tag and applies the overlay.
-   - Builds the macOS DMG (universal, ad-hoc signed), the Windows Setup.exe and zip, and the Linux AppImage, deb and rpm.
-   - Uploads `SHA256SUMS` and publishes the release.
-   - The git tag `vX.Y.Z` in this repo points to the overlay commit that was used. The upstream commit is recorded in the release notes.
+The maintainer runs builds locally. There is no scheduled workflow or GitHub Actions dependency. GitHub still hosts the sources and Releases used by installed clients. Use Python 3.10+, Git, Node.js, npm and an authenticated `gh` on the build Mac. See the platform scripts in `maplex/local/` for native and container requirements.
 
-Manual build of one version: Actions → *follow upstream releases* → Run workflow → `version=1.4.3`.
+- macOS: full Xcode with the macOS SDK, Ruby and Python with `venv`. The builder checks both Intel and Apple Silicon slices and verifies the signed app inside the disk image.
+- Windows: Docker with amd64 emulation, the .NET SDK image and Wine/Inno Setup. Linux: Docker with amd64 emulation, Rust and WebKitGTK. Keep the container engine running and allow enough free disk for the toolchains and Cargo cache.
+- A matching upstream checkout under `.work/tt-*` can supply local Git objects; the commit is checked against GitHub. To test publication without uploading anything, run `python3 -B maplex/local/test_release.py`.
+
+```sh
+python3 maplex/local/release.py check
+# Review the upstream delta, test the patches and write maplex/notes/1.5.53.md.
+# Commit those changes and push the clean maplex branch before publishing.
+python3 maplex/local/release.py build 1.5.53
+python3 maplex/local/release.py verify 1.5.53
+# Inspect .work/releases/1.5.53/notes.md and SHA256SUMS before publishing.
+python3 maplex/local/release.py publish 1.5.53
+```
+
+`build --platform macos|windows|linux` runs just one builder. Each gets its own fresh checkout of the pinned upstream tag. Outputs and per-platform source/checksum receipts live under `.work/releases/<version>/`. Move a failed platform directory aside before rebuilding it. Use `--out <path>` consistently to select another output root. Never mix receipts from different commits.
+
+Only `publish` changes GitHub. It requires a newer version and six verified packages: universal ad-hoc signed DMG, Windows x64 installer and ZIP, and Linux x86_64 AppImage, deb and rpm. It pins the tag to the overlay commit, uploads to a draft, downloads and checks all seven assets including `SHA256SUMS`, then publishes with the reviewed notes. Rerun after a network interruption to resume a matching draft. A conflicting asset, mismatched tag, orphan tag or existing public release stops publication; inspect it rather than moving a tag or overwriting a published asset.
 
 ### maplex sub-releases (client-only fixes between upstream versions)
 
 When the overlay changes but upstream has not released, publish **`vX.Y.Z.N`** on top of upstream `vX.Y.Z`:
 
 ```sh
-gh workflow run release.yml --repo FxRayHughes/TokenTracker --ref maplex -f version=1.4.5.1
+python3 maplex/local/release.py build 1.4.5.1
+python3 maplex/local/release.py verify 1.4.5.1
+python3 maplex/local/release.py publish 1.4.5.1
 ```
 
 - Only the versions the updaters compare get the 4th part: macOS `MARKETING_VERSION`, Windows `<Version>`, and the dashboard's displayed version. npm and Linux keep `X.Y.Z` because those only accept semver.
 - `1.4.5` < `1.4.5.1` < `1.4.6`. Installed apps update to the sub-release, and upstream's next version still updates everyone normally.
-- *follow upstream* only watches upstream tags (`vX.Y.Z`), so sub-releases never block it.
+- `check` reports upstream and fork versions without triggering any build.
 - Never rebuild an already published version: clients never re-download the same version number.
 - `maplex/verify-versions.cjs` enforces this split.
 
