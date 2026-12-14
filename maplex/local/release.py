@@ -158,17 +158,15 @@ def publish(out, identity, files):
             check(existing[name].get('digest') == 'sha256:' + digest(path), f'Conflicting draft asset: {name}')
         else:
             run('gh', 'release', 'upload', tag, path, *args)
-    with tempfile.TemporaryDirectory(dir=out) as tmp:
-        run('gh', 'release', 'download', tag, *args, '--dir', tmp)
-        for name, path in files.items():
-            check(digest(Path(tmp) / name) == digest(path), f'Download mismatch: {name}')
     if initial['body'].replace('\r\n', '\n').strip() != (out / 'notes.md').read_text().strip():
         draft()
         run('gh', 'release', 'edit', tag, *args, '--notes-file', out / 'notes.md')
     info = draft()
     check(info['body'].replace('\r\n', '\n').strip() == (out / 'notes.md').read_text().strip(), 'Release notes mismatch')
-    check({a['name']: a.get('digest') for a in info['assets']} ==
-          {n: 'sha256:' + digest(p) for n, p in files.items()}, 'Remote assets changed')
+    check(len(info['assets']) == len(files) and
+          {a['name']: (a.get('state'), a.get('size'), a.get('digest')) for a in info['assets']} ==
+          {n: ('uploaded', p.stat().st_size, 'sha256:' + digest(p)) for n, p in files.items()},
+          'Remote asset status, size or SHA-256 mismatch')
     check(version_tuple(version) > version_tuple(latest(FORK)), 'Latest release changed')
     run('gh', 'release', 'edit', tag, *args, '--draft=false', '--latest')
     check(latest(FORK) == version, 'Check published release status manually')

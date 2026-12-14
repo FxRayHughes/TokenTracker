@@ -66,7 +66,7 @@ python3 maplex/local/release.py publish 1.5.53
 
 `build --platform macos|windows|linux` runs just one builder. Each gets its own fresh checkout of the pinned upstream tag. Outputs and per-platform source/checksum receipts live under `.work/releases/<version>/`. Move a failed platform directory aside before rebuilding it. Use `--out <path>` consistently to select another output root. Never mix receipts from different commits.
 
-Only `publish` changes GitHub. It requires a newer version and six verified packages: universal ad-hoc signed DMG, Windows x64 installer and ZIP, and Linux x86_64 AppImage, deb and rpm. It pins the tag to the overlay commit, uploads to a draft, downloads and checks all seven assets including `SHA256SUMS`, then publishes with the reviewed notes. Rerun after a network interruption to resume a matching draft. A conflicting asset, mismatched tag, orphan tag or existing public release stops publication; inspect it rather than moving a tag or overwriting a published asset.
+Only `publish` changes GitHub. It requires a newer version and six verified packages: universal ad-hoc signed DMG, Windows x64 installer and ZIP, and Linux x86_64 AppImage, deb and rpm. It pins the tag to the overlay commit, uploads to a draft and checks GitHub's upload status, size and SHA-256 against all seven local assets including `SHA256SUMS`. It publishes with the reviewed notes without downloading the files again. Rerun after a network interruption to resume a matching draft. A conflicting asset, mismatched tag, orphan tag or existing public release stops publication; inspect it rather than moving a tag or overwriting a published asset.
 
 ### maplex sub-releases (client-only fixes between upstream versions)
 

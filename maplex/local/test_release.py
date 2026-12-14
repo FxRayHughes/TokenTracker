@@ -51,7 +51,7 @@ class LocalRelease(unittest.TestCase):
         self.assertEqual(len(files['SHA256SUMS'].read_text().splitlines()), 6)
         self.assertIn('重要更新', (self.out / 'notes.md').read_text())
         sha = self.identity['overlay']
-        for mode in ('ok', 'public', 'corrupt', 'wrong-tag', 'wrong-notes'):
+        for mode in ('ok', 'public', 'corrupt', 'wrong-tag', 'wrong-notes', 'partial', 'wrong-size'):
             remote = {}
             live = False
 
@@ -60,7 +60,9 @@ class LocalRelease(unittest.TestCase):
                     return json.dumps([dict(ref='refs/tags/v1.5.53', object=dict(sha='wrong'))] if mode == 'wrong-tag' else [])
                 if cmd[:3] == ('gh', 'release', 'view'):
                     return json.dumps(dict(isDraft=mode != 'public', tagName='v1.5.53',
-                        assets=[dict(name=n, digest='sha256:' + r.digest(p)) for n, p in remote.items()],
+                        assets=[dict(name=n, digest='bad' if mode == 'corrupt' else 'sha256:' + r.digest(p),
+                                     state='starter' if mode == 'partial' else 'uploaded',
+                                     size=1 if mode == 'wrong-size' else p.stat().st_size) for n, p in remote.items()],
                         body='oops' if mode == 'wrong-notes' else (self.out / 'notes.md').read_text()))
                 return sha
 
@@ -68,9 +70,7 @@ class LocalRelease(unittest.TestCase):
                 nonlocal live
                 if cmd[2] == 'upload':
                     remote[cmd[4].name] = cmd[4]
-                if cmd[2] == 'download':
-                    for n, p in remote.items():
-                        (Path(cmd[-1]) / n).write_bytes(b'bad' if mode == 'corrupt' else p.read_bytes())
+                self.assertNotIn('download', cmd)
                 if '--draft=false' in cmd:
                     live = True
 
