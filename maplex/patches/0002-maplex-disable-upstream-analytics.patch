@@ -1,11 +1,11 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: maplex <maplex@users.noreply.github.com>
 Date: Mon, 26 Oct 2026 08:43:52 +0800
-Subject: [PATCH 2/8] maplex: disable upstream analytics
+Subject: [PATCH 02/11] maplex: disable upstream analytics
 
 
 diff --git a/dashboard/src/lib/analytics.js b/dashboard/src/lib/analytics.js
-index 2f3c0cfb6b81b56a87cf5a20d192cc64ead7f950..8ae27d1a60e8ccbd5b86c14a7e3104b1fae9b92f 100644
+index 147b89e287068a3842ec2b52c28bfc91883cb597..18813be0629a95efea055fafe406bc36e21a8d03 100644
 --- a/dashboard/src/lib/analytics.js
 +++ b/dashboard/src/lib/analytics.js
 @@ -54,6 +54,7 @@ export function initAnalytics() {

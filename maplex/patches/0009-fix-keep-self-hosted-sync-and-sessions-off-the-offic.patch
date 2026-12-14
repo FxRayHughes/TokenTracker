@@ -1,0 +1,260 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: maplex <maplex@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 16:44:20 +0800
+Subject: [PATCH 09/11] fix: keep self-hosted sync and sessions off the
+ official Cloudflare migration
+
+
+diff --git a/dashboard/src/components/settings/CloudSection.jsx b/dashboard/src/components/settings/CloudSection.jsx
+index c0a242ba65a6daf2c8c724fa392ef4702493b66e..36c6c764ed29ff00f22b2f9498c2129e2658ae68 100644
+--- a/dashboard/src/components/settings/CloudSection.jsx
++++ b/dashboard/src/components/settings/CloudSection.jsx
+@@ -7,7 +7,6 @@ import { CloudMembershipCard } from "../cloud/CloudMembershipCard.jsx";
+ import { BillingNotice } from "../cloud/CloudBillingParts.jsx";
+ import { CloudContextualPrompt } from "../cloud/CloudContextualPrompt.jsx";
+ import { ToggleSwitch } from "./Controls.jsx";
+-import { InstanceSectionCard } from "./InstanceSectionCard.jsx";
+ import { useAccountProfileSettings } from "./useAccountProfileSettings.js";
+ import { rebuildCloudDeviceUsage } from "../../lib/cloud-sync";
+ import { ConfirmModal } from "../../ui/components/ConfirmModal.jsx";
+@@ -27,7 +26,6 @@ function CloudSettingsSection({ settings, active }) {
+     <div className="space-y-4">
+       <CloudMembershipCard showTitle={false} active={active}
+         syncControl={settings.showLocalCloudSync ? <CloudSyncRow settings={settings} /> : null} />
+-      <InstanceSectionCard signedIn={settings.signedIn} />
+     </div>
+   );
+ }
+@@ -59,7 +57,7 @@ export function CloudSyncRow({ settings }) {
+           </span>
+       </div>
+       <div id={hintId} className="pb-3 text-xs leading-relaxed text-oai-gray-600 dark:text-oai-gray-400 sm:pl-7">
+-        <p>{copy("settings.account.cloudSyncHint")}</p>
++        {officialCloud && <p>{copy("settings.account.cloudSyncHint")}</p>}
+         <p>{officialCloud ? copy("settings.account.cloudQuotaHint") : copy("cloud.self_host.sync_hint")}</p>
+       </div>
+       {settings.cloudSyncOn && settings.cloudSyncPending ? (
+diff --git a/dashboard/src/lib/insforge-config.ts b/dashboard/src/lib/insforge-config.ts
+index c856f8e6795753d41c169bf5180100b9636f38e3..bf9338639bf597723d4b271c497c97f6499064b0 100644
+--- a/dashboard/src/lib/insforge-config.ts
++++ b/dashboard/src/lib/insforge-config.ts
+@@ -125,8 +125,8 @@ function createHostedSessionBridge(isActive: () => boolean, done: () => void): t
+       // Use the original issuer's browser flow so its HttpOnly cookie and CSRF
+       // rotation stay with the same SDK and origin.
+       const legacy = createClient({
+-        baseUrl: PROD_INSFORGE_BASE_URL,
+-        anonKey: PROD_INSFORGE_ANON_KEY,
++        baseUrl: OFFICIAL_INSFORGE_URL,
++        anonKey: getInsforgeAnonKey(),
+         auth: { detectOAuthCallback: false },
+         fetch: (input, init) => fetch(input, { ...init, signal, redirect: "error" }),
+       });
+@@ -189,7 +189,7 @@ export function getOrCreateInsforgeClient(): ReturnType<typeof createClient> | n
+   const rememberInstance = () => {
+     try { localStorage.setItem(INSTANCE_STORAGE_KEY, config.baseUrl); } catch { /* Session cookie stays usable. */ }
+   };
+-  const hasLegacySession = previousBase === PROD_INSFORGE_BASE_URL
++  const hasLegacySession = previousBase === OFFICIAL_INSFORGE_URL
+     || (!previousBase && typeof document !== "undefined" && /(?:^|;\s*)insforge_csrf_token=/.test(document.cookie));
+   const hostedExchange = sessionMigration && hasLegacySession
+     && typeof window !== "undefined" && window.location.origin === "https://www.tokentracker.cc";
+diff --git a/dashboard/src/lib/insforge-deployment-config.mjs b/dashboard/src/lib/insforge-deployment-config.mjs
+index ac49a1a6b954e07da44c201f5c11cafd24810374..d38461b7e236d25ebfdf8c3743a43655bf425e09 100644
+--- a/dashboard/src/lib/insforge-deployment-config.mjs
++++ b/dashboard/src/lib/insforge-deployment-config.mjs
+@@ -1,4 +1,5 @@
+-export const OFFICIAL_INSFORGE_URL = "https://insforge.maplex.top";
++export const OFFICIAL_INSFORGE_URL = "https://srctyff5.us-east.insforge.app";
++export const MAPLEX_URL = "https://insforge.maplex.top";
+ 
+ export const CLOUDFLARE_API_URL = "https://api.tokentracker.cc";
+ 
+@@ -35,7 +36,7 @@ function isLoopbackUrlHostname(hostname) {
+ }
+ 
+ export function validateInsforgeDeployment({ baseUrl, anonKey, strictPair = false,
+-  defaultBaseUrl = OFFICIAL_INSFORGE_URL, defaultAnonKey = "" } = {}) {
++  defaultBaseUrl = MAPLEX_URL, defaultAnonKey = "" } = {}) {
+   const configuredUrl = typeof baseUrl === "string" ? baseUrl.trim() : "";
+   const configuredKey = typeof anonKey === "string" ? anonKey.trim() : "";
+   let normalized;
+diff --git a/dashboard/src/lib/maplex-board.js b/dashboard/src/lib/maplex-board.js
+index 9ab87537668229373fb8f04c75f8b3c9e221d526..33104c9ed363f93fde433048b2e8338d15520d42 100644
+--- a/dashboard/src/lib/maplex-board.js
++++ b/dashboard/src/lib/maplex-board.js
+@@ -2,6 +2,7 @@
+ // bridge. Everything here is optional and controlled by local preferences
+ // (Settings → 官方排行榜); with every switch off the leaderboard behaves exactly
+ // like upstream.
++import { isOfficialBackend } from "./insforge-deployment-config.mjs";
+ import { getLeaderboard } from "./api";
+ import { getInsforgeRemoteUrl } from "./insforge-config";
+ 
+@@ -67,7 +68,7 @@ export function writeBoardView(view) {
+ export function currentInstanceId() {
+   const baseUrl = getInsforgeRemoteUrl();
+   if (baseUrl === MAPLEX_INSTANCE.baseUrl) return "maplex";
+-  if (baseUrl === OFFICIAL_INSTANCE.baseUrl) return "official";
++  if (isOfficialBackend(baseUrl)) return "official";
+   return "current";
+ }
+ export function boardSources() {
+diff --git a/src/commands/device-login.js b/src/commands/device-login.js
+index 4028296d95e9ccd16ad4bcb1b284ef8e91a9113c..45f36d2e6f2f44b9318c0609b60edbb0b3808327 100644
+--- a/src/commands/device-login.js
++++ b/src/commands/device-login.js
+@@ -7,7 +7,7 @@ const fs = require("node:fs/promises");
+ const { readJson, updateJsonLocked } = require("../lib/fs");
+ const { resolveTrackerPaths } = require("../lib/tracker-paths");
+ const {
+-  DEFAULT_BASE_URL, CLOUDFLARE_API_URL, resolveRuntimeConfig, assertInsforgeRuntime,
++  DEFAULT_BASE_URL, OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL, resolveRuntimeConfig, assertInsforgeRuntime,
+   normalizeInstanceBaseUrl, clearDeviceIdentity, resetInstanceState,
+ } = require("../lib/runtime-config");
+ const { functionUrlFor, fetchFunctionResponse } = require("../lib/function-url");
+@@ -106,7 +106,7 @@ async function cmdDeviceLogin(argv = [], options = {}) {
+     // Keep the existing login usable during approval. The first upload with
+     // the approved user_id will bind or replay the checkpoint under sync.lock.
+     const storedBase = normalizeInstanceBaseUrl(current.baseUrl || DEFAULT_BASE_URL);
+-    const officialCutover = storedBase === DEFAULT_BASE_URL && baseUrl === CLOUDFLARE_API_URL &&
++    const officialCutover = storedBase === OFFICIAL_INSFORGE_URL && baseUrl === CLOUDFLARE_API_URL &&
+       latest.anonKey === runtime.anonKey;
+     const pendingBaseUrl = officialCutover ? storedBase : baseUrl;
+     const changedInstance = latest.baseUrl !== pendingBaseUrl || latest.anonKey !== runtime.anonKey;
+diff --git a/src/commands/sync.js b/src/commands/sync.js
+index 2c849306b023e8e9807849bd00bb90ce9b523175..7295d14fde4d865aab4899c6efb2612c2f78b691 100644
+--- a/src/commands/sync.js
++++ b/src/commands/sync.js
+@@ -239,7 +239,7 @@ const {
+ } = require("../lib/scan-roots");
+ const { isProfileSource } = require("../lib/profile-source");
+ const { writeJsonAtomicSync } = require("../lib/atomic-json");
+-const { resolveRuntimeConfig, dataBaseUrlFor, isLegacyInsforgeBaseUrl, DEFAULT_BASE_URL, CLOUDFLARE_API_URL } = require("../lib/runtime-config");
++const { resolveRuntimeConfig, dataBaseUrlFor, isLegacyInsforgeBaseUrl, OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL } = require("../lib/runtime-config");
+ const { bindCloudUploadOwner, resolveDeviceTokenPresence } = require("../lib/cloud-device-token");
+ 
+ function formatSyncUploadSummaryLine({ runtimeDeviceToken, uploadResult, tokenPresentOnDisk }) {
+@@ -5263,7 +5263,7 @@ async function drainQueueToCloud({ baseUrl, anonKey, deviceToken, queuePath, que
+     // The source transaction retained accepted rows for the scheduled
+     // replicator. This second client request accelerates their D1 write.
+     // A failure here must never undo the acknowledged InsForge offset.
+-    if ((mirrorUsageToCloudflare ?? cloudflareMirrorReady) && baseUrl === DEFAULT_BASE_URL && batches > 0 && canUpload()) {
++    if ((mirrorUsageToCloudflare ?? cloudflareMirrorReady) && baseUrl === OFFICIAL_INSFORGE_URL && batches > 0 && canUpload()) {
+       try {
+         const response = await fetch(CLOUDFLARE_API_URL + "/functions/tokentracker-mirror-usage", {
+           method: "POST",
+diff --git a/src/lib/cloud-device-limits.js b/src/lib/cloud-device-limits.js
+index 9269795862b06e346bcf5c2009063dc89b31146a..3e0b3982bed94aaeb949687463615e1ea8ea7d60 100644
+--- a/src/lib/cloud-device-limits.js
++++ b/src/lib/cloud-device-limits.js
+@@ -112,6 +112,8 @@ function createCloudLimitsPublisher({ getRuntime, enabled }) {
+     if (!binding || !pending || !enabled() || runtime.configurationError ||
+         runtime.baseUrl !== binding.baseUrl || pending.baseUrl !== binding.baseUrl) return;
+     const base = dataBaseUrlFor(binding.baseUrl);
++    // The device-limits endpoint exists only on the official Worker.
++    if (base !== CLOUDFLARE_API_URL) return;
+     // The Worker requires a strictly newer capture. Its 15-minute cooldown
+     // outlasts the 10-minute cache, so recheck each window before sending:
+     // one expired, unchanged reading must not discard newer observations.
+@@ -124,7 +126,6 @@ function createCloudLimitsPublisher({ getRuntime, enabled }) {
+     nextAllowed = Date.now() + 60_000;
+     try {
+       const headers = { "Content-Type": "application/json", Authorization: `Bearer ${binding.token}` };
+-      if (base !== CLOUDFLARE_API_URL && runtime.anonKey) headers.apikey = runtime.anonKey;
+       const res = await fetch(`${base}/functions/tokentracker-device-limits`, {
+         method: "POST", redirect: "error", signal: active.signal, headers, body: JSON.stringify(body),
+       });
+diff --git a/src/lib/local-api.js b/src/lib/local-api.js
+index 633c70152ae521c0ab3c3acb050ff5338072f66b..a80405394faa98852519ec1833b5b601162a468d 100644
+--- a/src/lib/local-api.js
++++ b/src/lib/local-api.js
+@@ -10,7 +10,7 @@ const crypto = require("node:crypto");
+ const { setImmediate: yieldToRequests } = require("node:timers/promises");
+ const { createAsyncQueueReader } = require("./async-queue-reader");
+ const { hasPendingHourlyRepairs, isSupersededHourlySnapshot } = require("./upload-queue");
+-const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL, dataBaseUrlFor, resolveRuntimeConfig, assertInsforgeRuntime, normalizeInstanceBaseUrl, clearDeviceIdentity, resetInstanceState } = require("./runtime-config");
++const { DEFAULT_BASE_URL, OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL, dataBaseUrlFor, resolveRuntimeConfig, assertInsforgeRuntime, normalizeInstanceBaseUrl, clearDeviceIdentity, resetInstanceState } = require("./runtime-config");
+ const {
+   filterRowsByUsageScope,
+   getSourceScope,
+@@ -1735,8 +1735,8 @@ function createLocalApiHandler({ queuePath, serverVersion = null, trackerDataDir
+     if (fingerprint !== instanceFingerprint) {
+       // device-login can persist the new URL before the dashboard first sees it.
+       const officialCutover = runtime.baseUrl === CLOUDFLARE_API_URL &&
+-        (instanceFingerprint ? instanceFingerprint === fingerprintFor({ baseUrl: DEFAULT_BASE_URL, anonKey: runtime.anonKey })
+-          : runtime.sessionMigrationFrom === DEFAULT_BASE_URL);
++        (instanceFingerprint ? instanceFingerprint === fingerprintFor({ baseUrl: OFFICIAL_INSFORGE_URL, anonKey: runtime.anonKey })
++          : runtime.sessionMigrationFrom === OFFICIAL_INSFORGE_URL);
+       if (!officialCutover && (instanceFingerprint || runtime.baseUrl !== DEFAULT_BASE_URL)) {
+         clearRelayCookies("backend instance changed");
+         _nativeAuthPending = false; _nativeAuthExpiry = 0;
+@@ -2621,7 +2621,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, trackerDataDir
+       const descriptor = { baseUrl: normalizeInstanceBaseUrl(selectedRuntime.baseUrl) || "",
+         anonKey: selectedRuntime.configurationError ? null : selectedRuntime.anonKey,
+         dashboardUrl: normalizeInstanceBaseUrl(selectedRuntime.dashboardUrl) || "", configurationError: selectedRuntime.configurationError,
+-        sessionMigration: process.env.TOKENTRACKER_SESSION_MIGRATION === "1",
++        sessionMigration: selectedRuntime.baseUrl === CLOUDFLARE_API_URL && process.env.TOKENTRACKER_SESSION_MIGRATION === "1",
+         cloudflareReads: dataBaseUrlFor(selectedRuntime.baseUrl) === CLOUDFLARE_API_URL,
+         ...(effectiveLocalHosts.length > 0 ? { localHosts: effectiveLocalHosts } : {}) };
+       const value = JSON.stringify(descriptor).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+@@ -4315,12 +4315,11 @@ function createLocalApiHandler({ queuePath, serverVersion = null, trackerDataDir
+       };
+       const describe = (runtime) => {
+         const normalized = normalizeInstance(runtime.baseUrl) || "";
+-        const officialBase = normalized === CLOUDFLARE_API_URL || process.env.TOKENTRACKER_SESSION_MIGRATION === "1"
+-          ? CLOUDFLARE_API_URL : DEFAULT_BASE_URL;
++        const official = [OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL].includes(normalized);
+         return {
+           baseUrl: normalized,
+-          officialUrl: officialBase,
+-          custom: Boolean(normalized) && ![DEFAULT_BASE_URL, CLOUDFLARE_API_URL].includes(normalized),
++          officialUrl: official ? normalized : DEFAULT_BASE_URL,
++          custom: Boolean(normalized) && normalized !== DEFAULT_BASE_URL && !official,
+           dashboardUrl: normalizeInstance(runtime.dashboardUrl) || "",
+           anonKeySet: Boolean(runtime.anonKey),
+           configurationError: runtime.configurationError || null,
+@@ -4348,8 +4347,9 @@ function createLocalApiHandler({ queuePath, serverVersion = null, trackerDataDir
+           json(res, { ok: false, error: "invalid_instance_url" }, 400);
+           return true;
+         }
+-        const official = [DEFAULT_BASE_URL, CLOUDFLARE_API_URL].includes(requested);
+-        if (!official) {
++        const maplex = requested === DEFAULT_BASE_URL;
++        const official = [OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL].includes(requested);
++        if (!official && !maplex) {
+           const anonKey = typeof body?.anonKey === "string" ? body.anonKey.trim() : "";
+           if (!anonKey) {
+             json(res, { ok: false, error: "instance_anon_key_required" }, 400);
+@@ -4370,24 +4370,19 @@ function createLocalApiHandler({ queuePath, serverVersion = null, trackerDataDir
+           await withConfigLock(async () => {
+             let current = readConfig();
+             const previous = resolveRuntimeConfig({ config: current, env: process.env });
+-            const nextKey = official ? DEFAULT_ANON_KEY : body.anonKey.trim();
++            const { OFFICIAL_BACKEND } = require("./maplex-backend");
++            const nextKey = official ? OFFICIAL_BACKEND.anonKey : maplex ? DEFAULT_ANON_KEY : body.anonKey.trim();
+             // The new server must never see credentials issued by an old
+             // instance, even in the interval before getRuntime() runs.
+             if (normalizeInstance(previous.baseUrl) !== requested || previous.anonKey !== nextKey) {
+               current = clearDeviceIdentity(current);
+             }
+-            if (official) {
+-              // Persist the official selection explicitly: merely deleting the
+-              // override would let a custom TOKENTRACKER_INSFORGE_BASE_URL in the
+-              // environment become active again while the UI reports success.
+-              current.baseUrl = requested;
+-              current.anonKey = DEFAULT_ANON_KEY;
+-              delete current.dashboardUrl;
+-            } else {
+-              current.baseUrl = requested;
+-              current.anonKey = nextKey;
+-              current.dashboardUrl = requested;
+-            }
++            // Keep the upstream instance endpoint in sync with the maplex presets.
++            current.backendChoice = official ? "official" : maplex ? "maplex" : "custom";
++            current.baseUrl = requested;
++            current.anonKey = nextKey;
++            if (maplex) delete current.dashboardUrl;
++            else current.dashboardUrl = official ? OFFICIAL_BACKEND.dashboardUrl : requested;
+             await writeConfig(current);
+             saved = true;
+             updated = describe(getRuntime());

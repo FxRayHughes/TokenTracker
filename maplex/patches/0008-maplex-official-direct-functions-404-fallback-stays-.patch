@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: maplex <maplex@users.noreply.github.com>
 Date: Thu, 5 Nov 2026 08:29:50 +0800
-Subject: [PATCH 8/8] maplex: official direct-functions 404 fallback stays on
+Subject: [PATCH 08/11] maplex: official direct-functions 404 fallback stays on
  the official backend
 
 fetchFunctionResponse retried a 404 from srctyff5.function2 against DEFAULT_BASE_URL, which maplex points at insforge.maplex.top, so official-backend credentials were replayed to maplex. Fall back to the official API instead. runtime-config test expects the maplex default.
@@ -28,10 +28,10 @@ index d1fa267c31cf55b917bef6c51e8a85c678881f79..a9dda68f79699223f6fcd39e92c72270
      return fetchImpl(legacy.toString(), init);
    }
 diff --git a/test/runtime-config.test.js b/test/runtime-config.test.js
-index dec9416f7d52d4d5f28258264063d8163db94b1b..68c644b5116abfee4791f8e342f6388a80eb162f 100644
+index 962fbdb75813102eec19ec87950d3cc4e3db38d8..d81b81443bb8ea04380dbaa459d2c799089e038e 100644
 --- a/test/runtime-config.test.js
 +++ b/test/runtime-config.test.js
-@@ -35,7 +35,7 @@ test("resolveRuntimeConfig recovers from the leaked Windows test base URL", () =
+@@ -53,7 +53,7 @@ test("resolveRuntimeConfig recovers from the leaked Windows test base URL", () =
      env: {},
    });
  

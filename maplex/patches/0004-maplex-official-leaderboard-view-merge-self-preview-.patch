@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: maplex <maplex@users.noreply.github.com>
 Date: Mon, 26 Oct 2026 08:43:52 +0800
-Subject: [PATCH 4/8] maplex: official leaderboard view, merge self, preview-as
+Subject: [PATCH 04/11] maplex: official leaderboard view, merge self,
+ preview-as
 
 
 diff --git a/dashboard/src/components/leaderboard/MaplexBoardBar.jsx b/dashboard/src/components/leaderboard/MaplexBoardBar.jsx
@@ -541,10 +542,10 @@ index 0000000000000000000000000000000000000000..9ab87537668229373fb8f04c75f8b3c9
 +  return data;
 +}
 diff --git a/dashboard/src/pages/LeaderboardPage.jsx b/dashboard/src/pages/LeaderboardPage.jsx
-index 53b215284b91fb2e2076ca6abc262e6d48e4c7ad..1aa1217aaaf2b618344f8c61ed2fb000dc21c648 100644
+index 5adfdfb8257974af4ab5fe3929ed9c8181ea3324..602d9002dd7de18b9dfeb775906cb29a3cd20a19 100644
 --- a/dashboard/src/pages/LeaderboardPage.jsx
 +++ b/dashboard/src/pages/LeaderboardPage.jsx
-@@ -70,6 +70,9 @@ import { LeaderboardTableScroll } from "../components/LeaderboardTableScroll.jsx
+@@ -68,6 +68,9 @@ import { LeaderboardTableScroll } from "../components/LeaderboardTableScroll.jsx
  import { SortableColumnHeader } from "../components/SortableColumnHeader.jsx";
  import { useColumnOrder } from "../hooks/use-column-order.js";
  import { LeaderboardMeChip } from "../components/LeaderboardSummaryCard.jsx";
@@ -554,10 +555,10 @@ index 53b215284b91fb2e2076ca6abc262e6d48e4c7ad..1aa1217aaaf2b618344f8c61ed2fb000
  import { useCommunityStats } from "../hooks/use-community-stats.js";
  import {
    LB_STICKY_TH_RANK,
-@@ -533,8 +536,15 @@ export function LeaderboardPage({
-   const [pageSize, setPageSizeState] = useState(readStoredPageSize);
+@@ -516,8 +519,15 @@ export function LeaderboardPage({
    const [modalUserId, setModalUserId] = useState(null);
    const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
+   const [editingColumns, setEditingColumns] = useState(false);
 +  const foreignBoardRef = React.useRef(false);
    const openProfileModal = useCallback((userId) => {
 -    if (typeof userId === "string" && userId.trim()) setModalUserId(userId.trim());
@@ -571,7 +572,7 @@ index 53b215284b91fb2e2076ca6abc262e6d48e4c7ad..1aa1217aaaf2b618344f8c61ed2fb000
    }, []);
    const closeProfileModal = useCallback(() => setModalUserId(null), []);
  
-@@ -549,6 +559,10 @@ export function LeaderboardPage({
+@@ -532,6 +542,10 @@ export function LeaderboardPage({
      }
    }, []);
    const [listReloadToken, setListReloadToken] = useState(0);
@@ -580,9 +581,9 @@ index 53b215284b91fb2e2076ca6abc262e6d48e4c7ad..1aa1217aaaf2b618344f8c61ed2fb000
 +  const boardBridgeStatus = boardBridge.status;
 +  const boardViewKey = `${boardView.source}|${boardView.preview}|${boardView.customUserId}|${boardView.prefs.mergeSelf}|${boardBridgeStatus?.official_user_id || ""}`;
  
-   const [cloudSyncOn, setCloudSyncOn] = useState(() => getCloudSyncEnabled());
-   const [syncing, setSyncing] = useState(false);
-@@ -610,12 +624,12 @@ export function LeaderboardPage({
+   const [demoJoined, setDemoJoined] = useState(readPreviewJoined);
+   const presenting = new URLSearchParams(location.search).get("display") === "1";
+@@ -608,12 +622,12 @@ export function LeaderboardPage({
          accessMode: leaderboardAccessMode,
          baseUrl: leaderboardBaseUrl,
          mockEnabled,
@@ -592,16 +593,18 @@ index 53b215284b91fb2e2076ca6abc262e6d48e4c7ad..1aa1217aaaf2b618344f8c61ed2fb000
          pageSize,
          offset: listOffset,
        }),
--    [cloudUser?.id, leaderboardAccessMode, leaderboardBaseUrl, listOffset, mockEnabled, pageSize, period],
-+    [boardView.isDefault, boardViewKey, cloudUser?.id, leaderboardAccessMode, leaderboardBaseUrl, listOffset, mockEnabled, pageSize, period],
+-    [agent, cloudUser?.id, leaderboardAccessMode, leaderboardBaseUrl, listOffset, mockEnabled, pageSize, period],
++    [agent, boardView.isDefault, boardViewKey, cloudUser?.id, leaderboardAccessMode, leaderboardBaseUrl, listOffset, mockEnabled, pageSize, period],
    );
  
    const [listState, setListState] = useState(() => {
-@@ -659,13 +673,15 @@ export function LeaderboardPage({
-       });
+@@ -657,15 +671,17 @@ export function LeaderboardPage({
+       }));
      }
      (async () => {
 -      const data = await getLeaderboard({
+-        includeTools: true,
+-        ...(agent && { agent }),
 -        baseUrl: leaderboardBaseUrl,
 -        userId: cloudUser?.id || null,
 -        period,
@@ -610,6 +613,8 @@ index 53b215284b91fb2e2076ca6abc262e6d48e4c7ad..1aa1217aaaf2b618344f8c61ed2fb000
 -      });
 +      const data = boardView.isDefault || mockEnabled
 +        ? await getLeaderboard({
++            includeTools: true,
++            ...(agent && { agent }),
 +            baseUrl: leaderboardBaseUrl,
 +            userId: cloudUser?.id || null,
 +            period,
@@ -620,7 +625,7 @@ index 53b215284b91fb2e2076ca6abc262e6d48e4c7ad..1aa1217aaaf2b618344f8c61ed2fb000
        if (!active) return;
        publishLeaderboardPreloadState(data, {
          activeContextKey: leaderboardPreloadContextKey,
-@@ -701,6 +717,7 @@ export function LeaderboardPage({
+@@ -702,6 +718,7 @@ export function LeaderboardPage({
      mockEnabled,
      period,
      pageSize,
@@ -628,17 +633,17 @@ index 53b215284b91fb2e2076ca6abc262e6d48e4c7ad..1aa1217aaaf2b618344f8c61ed2fb000
    ]);
  
    const renderCachedState = useMemo(() => {
-@@ -732,6 +749,9 @@ export function LeaderboardPage({
-     renderCachedState,
-   ]);
-   const listData = currentListState.data;
+@@ -747,6 +764,9 @@ export function LeaderboardPage({
+   function handleDragEnd({ active, over }) {
+     if (over) columns.reorder(active.id, over.id);
+   }
 +  foreignBoardRef.current = listData?.maplex && !listData.maplex.native
 +    ? (id) => (listData?.me?.maplex_self && id === listData.me.user_id ? null : profileUrlForBoard(listData.maplex.source, id))
 +    : false;
  
    const totalPages = listData?.total_pages ?? null;
    const totalEntries = listData?.total_entries ?? 0;
-@@ -1123,6 +1143,14 @@ export function LeaderboardPage({
+@@ -1186,6 +1206,14 @@ export function LeaderboardPage({
              </div>
            </div>
  
@@ -650,6 +655,6 @@ index 53b215284b91fb2e2076ca6abc262e6d48e4c7ad..1aa1217aaaf2b618344f8c61ed2fb000
 +            disabled={currentListState.loading}
 +          />
 +
-           {!signedIn && (
-             <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-sm">
-               <p className="text-oai-gray-500 dark:text-oai-gray-400">{copy("leaderboard.signin_prompt")}</p>
+           {awaitingBoard && !tools.length && <LeaderboardToolsSkeleton showHeading={!agent} />}
+           <LeaderboardTools tools={tools} columns={columns} agent={agent} onAgent={handleAgentChange}
+             editing={editingColumns} onEdit={setEditingColumns}

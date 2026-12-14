@@ -75,7 +75,7 @@ const skipDirs = ["node_modules", "__tests__", "tests", "test", "dist", "bin", "
 // Upstream release URLs: an updater reading them would replace this build
 // with the official one (e.g. a new updater file upstream adds).
 const offenders = [OFFICIAL_API.replace("https://", ""), OFFICIAL_FN.replace("https://", ""), OFFICIAL_ANON_TAIL,
-  "xiufengsun/TokenTracker/releases", "repos/xiufengsun/TokenTracker"];
+  "api.tokentracker.cc", "xiufengsun/TokenTracker/releases", "repos/xiufengsun/TokenTracker"];
 // Intentional references: legacy-host list, official functions origin, the
 // user-selectable "official" backend preset, and the read-only official board.
 const allowed = ["src/lib/runtime-config.js", "src/lib/function-url.js", "dashboard/src/lib/function-url.ts",
@@ -91,7 +91,13 @@ function walk(dir) {
       walk(rel);
     } else if (/\.(c?js|mjs|ts|tsx|jsx|swift|cs|rs|json)$/.test(e.name) && !/\.test\./.test(e.name)) {
       const s = fs.readFileSync(path.join(root, rel), "utf8");
-      for (const o of offenders) if (s.includes(o) && !allowed.includes(rel)) leaks.push(`${rel}: ${o}`);
+      for (const o of offenders) {
+        if (!s.includes(o)) continue;
+        const config = rel === "dashboard/src/lib/insforge-deployment-config.mjs";
+        const ok = o === "api.tokentracker.cc" ? config || rel === "src/lib/runtime-config.js"
+          : allowed.includes(rel) || (config && o === new URL(OFFICIAL_API).host);
+        if (!ok) leaks.push(`${rel}: ${o}`);
+      }
     }
   }
 }

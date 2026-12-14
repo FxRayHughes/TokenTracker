@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: maplex <maplex@users.noreply.github.com>
 Date: Mon, 26 Oct 2026 08:43:52 +0800
-Subject: [PATCH 1/8] maplex: self-hosted backend by default, switchable
+Subject: [PATCH 01/11] maplex: self-hosted backend by default, switchable
  maplex/official/custom
 
 Default API, functions, dashboard URL and anon key point at insforge.maplex.top; the local server gets /functions/tokentracker-backend-config and keeps one login per backend.
@@ -143,7 +143,7 @@ index 659c737884ac053a68037e29c6315596720c242c..89e8141a4a3f0e3fe7544172c38943f6
    const cloudSync = useCloudSyncControl(auth.getAccessToken, auth.enabled, auth.signedIn, auth.user?.id);
    useProfileLoad(auth.getAccessToken, auth.signedIn && publicProfileAvailable, state.loadSetters);
 diff --git a/dashboard/src/contexts/InsforgeAuthContext.jsx b/dashboard/src/contexts/InsforgeAuthContext.jsx
-index c18a2d5caaad5053acb0c0e3ff87fffbfc663fb6..0cee472b58f05db057b32a2a24eeec970b3d107e 100644
+index 5cd30178ae0c29ded65d53202c521218942cabdb..5f32a86485623df74f48199fe0c9b0002f14e302 100644
 --- a/dashboard/src/contexts/InsforgeAuthContext.jsx
 +++ b/dashboard/src/contexts/InsforgeAuthContext.jsx
 @@ -7,7 +7,7 @@ import {
@@ -155,7 +155,7 @@ index c18a2d5caaad5053acb0c0e3ff87fffbfc663fb6..0cee472b58f05db057b32a2a24eeec97
    shouldRestoreInsforgeSession,
  } from "../lib/insforge-config";
  import { clearCloudDeviceSession, setCloudUsageReady } from "../lib/cloud-sync-prefs";
-@@ -285,7 +285,7 @@ export function InsforgeAuthProvider({ children }) {
+@@ -307,7 +307,7 @@ export function InsforgeAuthProvider({ children }) {
    const authDisplayName = useMemo(() => pickDisplayNameFromUser(user), [user]);
  
    useEffect(() => {
@@ -235,14 +235,14 @@ index 0000000000000000000000000000000000000000..df1271c1ac2ca9ff6121d5579bf63ae3
 +  return { available, config, save };
 +}
 diff --git a/dashboard/src/lib/insforge-config.ts b/dashboard/src/lib/insforge-config.ts
-index cdb24e1bd7b4870dabf2b7d95daa199f21d9cd99..3b405b94acbb2a99014df05d079bf4a6b3c4d37d 100644
+index e8746dce25bbd549956bf408de14f7dfb7fd4f59..c856f8e6795753d41c169bf5180100b9636f38e3 100644
 --- a/dashboard/src/lib/insforge-config.ts
 +++ b/dashboard/src/lib/insforge-config.ts
-@@ -14,9 +14,9 @@ import { validateInsforgeDeployment } from "./insforge-deployment-config.mjs";
+@@ -15,9 +15,9 @@ import { CLOUDFLARE_API_URL, isOfficialBackend, OFFICIAL_INSFORGE_URL, validateI
   * (Previously this mistakenly hardcoded the full-access `ik_*` API key, which
   * has admin access and must never reach the frontend.) Explicit env vars still win.
   */
--const PROD_INSFORGE_BASE_URL = "https://srctyff5.us-east.insforge.app";
+-const PROD_INSFORGE_BASE_URL = OFFICIAL_INSFORGE_URL;
 +const PROD_INSFORGE_BASE_URL = "https://insforge.maplex.top";
  const PROD_INSFORGE_ANON_KEY =
 -  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3OC0xMjM0LTU2NzgtOTBhYi1jZGVmMTIzNDU2NzgiLCJlbWFpbCI6ImFub25AaW5zZm9yZ2UuY29tIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExNDU5NDd9.T0auta_IrVIh0uXW1bob5QSnzvsnJmN28r5XkSGEuQY";
@@ -250,47 +250,32 @@ index cdb24e1bd7b4870dabf2b7d95daa199f21d9cd99..3b405b94acbb2a99014df05d079bf4a6
  
  export const INSFORGE_INSTANCE_CHANGED_EVENT = "tt.insforgeInstanceChanged";
  const INSTANCE_STORAGE_KEY = "tt.insforge.instance";
-@@ -56,7 +56,11 @@ export function getInsforgeInstanceFingerprint(): string {
-   return getInsforgeConfiguration().baseUrl;
- }
+@@ -64,6 +64,10 @@ export function getInsforgeInstanceFingerprint(): string {
  export function isOfficialInsforgeInstance(): boolean {
--  return getInsforgeConfiguration().baseUrl === PROD_INSFORGE_BASE_URL;
-+  return getInsforgeConfiguration().baseUrl === "https://srctyff5.us-east.insforge.app";
-+}
+   return isOfficialBackend(getInsforgeConfiguration().baseUrl);
+ }
 +export function isFirstPartyInsforgeInstance(): boolean {
 +  const baseUrl = getInsforgeConfiguration().baseUrl;
-+  return baseUrl === PROD_INSFORGE_BASE_URL || baseUrl === "https://srctyff5.us-east.insforge.app";
- }
++  return baseUrl === PROD_INSFORGE_BASE_URL || isOfficialBackend(baseUrl);
++}
  export function getInsforgeConnectionHost(): string | null {
    const config = getInsforgeConfiguration();
+   if (config.errorCode || isOfficialBackend(config.baseUrl)) return null;
 diff --git a/dashboard/src/lib/insforge-deployment-config.mjs b/dashboard/src/lib/insforge-deployment-config.mjs
-index 32882da4a12a1db2f9cc21ab240f844a9e139047..ee0c38022595472a1ef7daebccd5bbdb6984016e 100644
+index 8645107c99dc65ad5577259376930037bb85ac33..ac49a1a6b954e07da44c201f5c11cafd24810374 100644
 --- a/dashboard/src/lib/insforge-deployment-config.mjs
 +++ b/dashboard/src/lib/insforge-deployment-config.mjs
 @@ -1,4 +1,4 @@
 -export const OFFICIAL_INSFORGE_URL = "https://srctyff5.us-east.insforge.app";
 +export const OFFICIAL_INSFORGE_URL = "https://insforge.maplex.top";
  
- export function isPublicAnonKey(value) {
-   if (typeof value !== "string" || !value.trim()) return false;
-diff --git a/dashboard/src/pages/DevicePage.jsx b/dashboard/src/pages/DevicePage.jsx
-index 38dadb0da76b2fa5b60d2563799ba6c7af3860cc..0188e09b0ded30000372d2f10ed6e56ab552facf 100644
---- a/dashboard/src/pages/DevicePage.jsx
-+++ b/dashboard/src/pages/DevicePage.jsx
-@@ -23,7 +23,7 @@ function buildGrantUrl() {
-   // VITE env var that initialized the client.
-   const baseUrl =
-     (import.meta.env && import.meta.env.VITE_INSFORGE_BASE_URL) ||
--    "https://srctyff5.us-east.insforge.app";
-+    "https://insforge.maplex.top";
-   return `${baseUrl.replace(/\/$/, "")}/functions/tokentracker-device-flow-grant`;
- }
+ export const CLOUDFLARE_API_URL = "https://api.tokentracker.cc";
  
 diff --git a/src/commands/init.js b/src/commands/init.js
-index 0e5f80e9145dd89dfeb9261a7840042f9a603f39..60b52558e9f9504bf7ed023d5700165baa4ad28d 100644
+index b78828e690038c88468e11a2ad0f663285e3f85b..9ae7737d6fb7d0686bf2c1498a668f998a5f7232 100644
 --- a/src/commands/init.js
 +++ b/src/commands/init.js
-@@ -115,7 +115,7 @@ const ASCII_LOGO = [
+@@ -117,7 +117,7 @@ const ASCII_LOGO = [
  ].join("\n");
  
  const DIVIDER = "----------------------------------------------";
@@ -300,18 +285,18 @@ index 0e5f80e9145dd89dfeb9261a7840042f9a603f39..60b52558e9f9504bf7ed023d5700165b
  // Single source of truth for the welcome screen's provider count + sample list.
  // test/discovery-metadata.test.js keeps this aligned with public tool copy.
 diff --git a/src/commands/sync.js b/src/commands/sync.js
-index 4894b08904434bb8678cc6aaf5c2b84900fef888..f1d61f2eb549ee00ac9ffe39cda03de5dcc112de 100644
+index 0d53b15938aec6f5f62bf935533d9e3e3ff71bfd..2c849306b023e8e9807849bd00bb90ce9b523175 100644
 --- a/src/commands/sync.js
 +++ b/src/commands/sync.js
-@@ -634,7 +634,7 @@ async function cmdSync(argv, context = {}) {
+@@ -699,7 +699,7 @@ async function cmdSync(argv, context = {}) {
      // token unless the local API has already minted a replacement from the
      // user's current login session and passed it through the environment.
      // Ingest is a whole-row upsert per bucket key, making replay idempotent.
 -    if (config && isLegacyInsforgeBaseUrl(config.baseUrl) &&
 +    if (config && config.backendChoice !== "official" && isLegacyInsforgeBaseUrl(config.baseUrl) &&
          !Object.hasOwn(process.env, "TOKENTRACKER_LOCAL_SYNC_DEVICE_TOKEN")) {
-       const priorQueueState = (await readJson(queueStatePath)) || {};
-       // Prepare the replay exactly once. The note survives successful batches,
+       const replacementDeviceToken =
+         typeof process.env.TOKENTRACKER_DEVICE_TOKEN === "string"
 diff --git a/src/lib/function-url.js b/src/lib/function-url.js
 index 5fcc0375b333858d8437a14a5eae1fce5a71cabc..d1fa267c31cf55b917bef6c51e8a85c678881f79 100644
 --- a/src/lib/function-url.js
@@ -326,10 +311,10 @@ index 5fcc0375b333858d8437a14a5eae1fce5a71cabc..d1fa267c31cf55b917bef6c51e8a85c6
      : `${root}/functions/${slug}`;
  }
 diff --git a/src/lib/local-api.js b/src/lib/local-api.js
-index e4f790502f2cccb22e1dfe40f81ae93f9e17c90d..963ebd101f915d0c118b0dd6bab07e4a9709f357 100644
+index a0d6fbfe4bb8ae63b596076ea7ed50f13f9de643..633c70152ae521c0ab3c3acb050ff5338072f66b 100644
 --- a/src/lib/local-api.js
 +++ b/src/lib/local-api.js
-@@ -1923,6 +1923,55 @@ function createLocalApiHandler({ queuePath, serverVersion = null, trackerDataDir
+@@ -2566,6 +2566,55 @@ function createLocalApiHandler({ queuePath, serverVersion = null, trackerDataDir
        json(res, { code: "instance_changed", error: "This session belongs to another backend instance. Sign in again." }, 409);
        return true;
      }
@@ -384,7 +369,7 @@ index e4f790502f2cccb22e1dfe40f81ae93f9e17c90d..963ebd101f915d0c118b0dd6bab07e4a
 +    }
      if (p === "/api/runtime-config.js") {
        if (String(req.method).toUpperCase() !== "GET") { json(res, { error: "Method Not Allowed" }, 405); return true; }
-       const descriptor = { baseUrl: normalizeInstanceBaseUrl(selectedRuntime.baseUrl) || "",
+       const effectiveLocalHosts = getEffectiveLocalHostsSafe();
 diff --git a/src/lib/maplex-backend.js b/src/lib/maplex-backend.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..e8dab140d57db83d60169cf058293814c8a4d185
@@ -538,11 +523,13 @@ index 0000000000000000000000000000000000000000..e8dab140d57db83d60169cf058293814
 +  saveVault, restoreVault, stripIdentity,
 +};
 diff --git a/src/lib/runtime-config.js b/src/lib/runtime-config.js
-index ab2fc216293d2ceb3c2e2134c46352f875dda57f..ec113862224d8b99e8f9b921848494d32e14bd35 100644
+index 6d998359980b88b3111199e8e4403f5cd9983997..68e2ce2b4c2dba99127eebfd2176ea3f8e1c2263 100644
 --- a/src/lib/runtime-config.js
 +++ b/src/lib/runtime-config.js
-@@ -1,12 +1,12 @@
+@@ -1,13 +1,14 @@
 -const DEFAULT_BASE_URL = "https://srctyff5.us-east.insforge.app";
++const OFFICIAL_INSFORGE_URL = "https://srctyff5.us-east.insforge.app";
+ const CLOUDFLARE_API_URL = "https://api.tokentracker.cc";
 +const DEFAULT_BASE_URL = "https://insforge.maplex.top";
  // InsForge projects this product has retired. b46ug8xu was production until
  // the 2026-04-19 migration to srctyff5 (0.5.67, commit 73f461b8); init
@@ -557,15 +544,21 @@ index ab2fc216293d2ceb3c2e2134c46352f875dda57f..ec113862224d8b99e8f9b921848494d3
  const DEFAULT_HTTP_TIMEOUT_MS = 20_000;
  // Public InsForge anon key (JWT, role=anon). Mirrors dashboard/src/lib/insforge-config.ts
  // (PROD_INSFORGE_ANON_KEY) — public by design (ships in the browser bundle and
-@@ -15,14 +15,16 @@ const DEFAULT_HTTP_TIMEOUT_MS = 20_000;
+@@ -16,11 +17,11 @@ const DEFAULT_HTTP_TIMEOUT_MS = 20_000;
  // (Previously this mistakenly used the full-access `ik_*` API key, which has
  // admin access and must never be shipped to clients.)
  const DEFAULT_ANON_KEY =
 -  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3OC0xMjM0LTU2NzgtOTBhYi1jZGVmMTIzNDU2NzgiLCJlbWFpbCI6ImFub25AaW5zZm9yZ2UuY29tIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExNDU5NDd9.T0auta_IrVIh0uXW1bob5QSnzvsnJmN28r5XkSGEuQY";
 +  "anon_ccd53a08643fee52b46be47046ce44c69d0cd34b";
  
+ function dataBaseUrlFor(baseUrl) {
+   const origin = normalizeInstanceBaseUrl(baseUrl);
+-  return origin === DEFAULT_BASE_URL ? CLOUDFLARE_API_URL : origin;
++  return origin === OFFICIAL_INSFORGE_URL ? CLOUDFLARE_API_URL : origin;
+ }
+ 
  function resolveRuntimeConfig({ cli = {}, config = {}, env = process.env, defaults = {} } = {}) {
-   // Older Windows test runs could leak their fixture HOME and persist
+@@ -28,7 +29,9 @@ function resolveRuntimeConfig({ cli = {}, config = {}, env = process.env, defaul
    // https://example.invalid into the user's real config.json. The test
    // isolation bug is fixed, but existing installs must recover instead of
    // backing off cloud uploads forever against the reserved placeholder host.
@@ -576,3 +569,25 @@ index ab2fc216293d2ceb3c2e2134c46352f875dda57f..ec113862224d8b99e8f9b921848494d3
    const baseUrl = pickString(
      cli.baseUrl,
      persistedBaseUrl,
+@@ -90,11 +93,11 @@ function resolveRuntimeConfig({ cli = {}, config = {}, env = process.env, defaul
+     : custom && !anonKey.value ? "custom_insforge_anon_key_required" : null;
+   // The selected legacy instance owns the stored credentials. Only the
+   // official cutover may carry that verified binding to the new service.
+-  const migrateOfficialSession = selectedBase === DEFAULT_BASE_URL &&
++  const migrateOfficialSession = selectedBase === OFFICIAL_INSFORGE_URL &&
+     env?.TOKENTRACKER_SESSION_MIGRATION === "1";
+   return {
+     baseUrl: migrateOfficialSession ? CLOUDFLARE_API_URL : selectedBase || baseUrl.value,
+-    ...(migrateOfficialSession ? { sessionMigrationFrom: DEFAULT_BASE_URL } : {}),
++    ...(migrateOfficialSession ? { sessionMigrationFrom: OFFICIAL_INSFORGE_URL } : {}),
+     anonKey: unsafeKey ? null : anonKey.value,
+     dashboardUrl: dashboardUrl.value,
+     deviceToken: configurationError ? null : deviceToken.value,
+@@ -269,6 +272,7 @@ function clampInt(value, min, max) {
+ }
+ 
+ module.exports = {
++  OFFICIAL_INSFORGE_URL,
+   CLOUDFLARE_API_URL,
+   DEFAULT_BASE_URL,
+   DEFAULT_ANON_KEY,

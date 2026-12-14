@@ -1,12 +1,12 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: maplex <maplex@users.noreply.github.com>
 Date: Mon, 26 Oct 2026 08:43:52 +0800
-Subject: [PATCH 5/8] maplex: Settings sections (backend, official board)
+Subject: [PATCH 05/11] maplex: Settings sections (backend, official board)
 
 Copy strings live in maplex/copy/ and are appended by finalize.cjs, so upstream's copy.csv growth never conflicts.
 
 diff --git a/dashboard/src/pages/SettingsPage.jsx b/dashboard/src/pages/SettingsPage.jsx
-index a081b14f658810af453f153637fd447c36f584c0..665e9216e52369372d07de1e5161ce5bef063289 100644
+index 7226b978b44f4055f97624a89af59b933fb2d919..acb99ff526d6bb747751c1d8a3875d981e6c96de 100644
 --- a/dashboard/src/pages/SettingsPage.jsx
 +++ b/dashboard/src/pages/SettingsPage.jsx
 @@ -1,5 +1,8 @@
@@ -17,9 +17,9 @@ index a081b14f658810af453f153637fd447c36f584c0..665e9216e52369372d07de1e5161ce5b
 +import { OfficialBoardSection } from "../components/settings/OfficialBoardSection.jsx";
 +import { useBackendSettings } from "../hooks/use-backend-settings.js";
  import { useNavigate, useSearchParams } from "react-router-dom";
+ import { CustomCreditSettings } from "../components/settings/CustomCreditSettings.jsx";
  import { LimitsSettingsPanel } from "../components/LimitsSettingsPanel.jsx";
- import { AccountSection } from "../components/settings/AccountSection.jsx";
-@@ -29,6 +32,8 @@ const SETTINGS_SECTION_IDS = {
+@@ -32,6 +35,8 @@ const SETTINGS_SECTION_IDS = {
    APPEARANCE: "appearance",
    NATIVE_APP: "native-app",
    NETWORK: "network",
@@ -28,7 +28,7 @@ index a081b14f658810af453f153637fd447c36f584c0..665e9216e52369372d07de1e5161ce5b
    LOCAL_DATA: "local-data",
    ACCOUNT: "account",
    CLOUD: "cloud",
-@@ -65,6 +70,7 @@ export function SettingsPage() {
+@@ -69,6 +74,7 @@ export function SettingsPage() {
    } = useNativeSettings();
    const proxySettings = useProxySettings();
    const { available: proxySettingsAvailable } = proxySettings;
@@ -36,7 +36,7 @@ index a081b14f658810af453f153637fd447c36f584c0..665e9216e52369372d07de1e5161ce5b
    const toastOnReset = nativeSettings?.toastOnReset !== false;
    const confettiOnReset = nativeSettings?.confettiOnReset !== false;
    const windowsNativeSettings =
-@@ -75,6 +81,7 @@ export function SettingsPage() {
+@@ -79,6 +85,7 @@ export function SettingsPage() {
    const requestedSectionAvailable =
      Object.values(SETTINGS_SECTION_IDS).includes(requestedSection) &&
      (requestedSection !== SETTINGS_SECTION_IDS.NATIVE_APP || nativeSettingsAvailable) &&
@@ -44,7 +44,7 @@ index a081b14f658810af453f153637fd447c36f584c0..665e9216e52369372d07de1e5161ce5b
      (requestedSection !== SETTINGS_SECTION_IDS.NETWORK || proxySettingsAvailable) &&
      (requestedSection !== SETTINGS_SECTION_IDS.LOCAL_DATA || isLocalDashboardHost());
    const activeSection = requestedSectionAvailable
-@@ -110,6 +117,16 @@ export function SettingsPage() {
+@@ -114,6 +121,16 @@ export function SettingsPage() {
            content: <MenuBarSection />,
          }]
        : []),
@@ -61,7 +61,7 @@ index a081b14f658810af453f153637fd447c36f584c0..665e9216e52369372d07de1e5161ce5b
      ...(proxySettingsAvailable
        ? [{
            id: SETTINGS_SECTION_IDS.NETWORK,
-@@ -136,6 +153,14 @@ export function SettingsPage() {
+@@ -140,6 +157,14 @@ export function SettingsPage() {
        Icon: Cloud,
        content: <CloudSection settings={accountSettings} active={activeSection === SETTINGS_SECTION_IDS.CLOUD} />,
      },
@@ -77,7 +77,7 @@ index a081b14f658810af453f153637fd447c36f584c0..665e9216e52369372d07de1e5161ce5b
        id: SETTINGS_SECTION_IDS.LIMITS,
        label: copy("settings.section.limits"),
 diff --git a/scripts/validate-locale-coverage.cjs b/scripts/validate-locale-coverage.cjs
-index 0bd45150c1f1bc63139aedb5904193f64593fac0..47df4d11abbd4006140cc6786a62f34f06e794b7 100644
+index 9d7f8c1a9a8d85d36ca89da5239f1e5ae5416b05..afdf3ca0b5e55fc870bd9eb4a9d6d5074bcaf9a3 100644
 --- a/scripts/validate-locale-coverage.cjs
 +++ b/scripts/validate-locale-coverage.cjs
 @@ -15,6 +15,7 @@ const REQUIRED_COLUMNS = ["key", "module", "page", "component", "slot", "text"];
@@ -86,5 +86,5 @@ index 0bd45150c1f1bc63139aedb5904193f64593fac0..47df4d11abbd4006140cc6786a62f34f
  const SOURCE_IDENTICAL_KEY_ALLOWLIST = [
 +  /^(settings[.]backend[.]preset|leaderboard[.]maplex[.]source)[.]maplex$/,
    /^landing[.]install[.]command$/,
+   /^cli_upgrade[.](global|npx)_command$/,
    /^(landing|share)[.]meta[.]/,
-   /^landing[.]cta[.]secondary$/,

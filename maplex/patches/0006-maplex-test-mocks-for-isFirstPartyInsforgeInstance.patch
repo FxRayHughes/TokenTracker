@@ -1,11 +1,11 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: maplex <maplex@users.noreply.github.com>
 Date: Mon, 26 Oct 2026 08:43:52 +0800
-Subject: [PATCH 6/8] maplex: test mocks for isFirstPartyInsforgeInstance
+Subject: [PATCH 06/11] maplex: test mocks for isFirstPartyInsforgeInstance
 
 
 diff --git a/dashboard/src/components/settings/useAccountProfileSettings.cloud-sync.test.jsx b/dashboard/src/components/settings/useAccountProfileSettings.cloud-sync.test.jsx
-index aeb0af4d2f8965b3eb2a732d9eea18db7ddf857a..0a2687788532acf3e69c29eede9a9777c7de17b6 100644
+index 07f6c06ddb5b3210e8f1cf1b3624edd6f8d3e2e7..8de782f93737643227f6c7a8c31bb51c015bb883 100644
 --- a/dashboard/src/components/settings/useAccountProfileSettings.cloud-sync.test.jsx
 +++ b/dashboard/src/components/settings/useAccountProfileSettings.cloud-sync.test.jsx
 @@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({ ownerId: "sync-owner", preference: false, sync

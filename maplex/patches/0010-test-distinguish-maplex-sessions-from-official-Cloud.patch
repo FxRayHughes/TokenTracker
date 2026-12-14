@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: maplex <maplex@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 16:45:53 +0800
+Subject: [PATCH 10/11] test: distinguish maplex sessions from official Cloud
+ in dashboard tests
+
+
+diff --git a/dashboard/src/components/settings/AccountSection.cloud-prompt.test.jsx b/dashboard/src/components/settings/AccountSection.cloud-prompt.test.jsx
+index ae02f3fb38b72cdcf2c8984bd772123034575ab8..33579f9a3f83f62324a3c901ef6c99d05ea040b6 100644
+--- a/dashboard/src/components/settings/AccountSection.cloud-prompt.test.jsx
++++ b/dashboard/src/components/settings/AccountSection.cloud-prompt.test.jsx
+@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
+ import { MemoryRouter } from "react-router-dom";
+ import { afterEach, beforeEach, expect, it, vi } from "vitest";
+ import { copy, setCopyLocale } from "../../lib/copy";
++import { OFFICIAL_INSFORGE_URL } from "../../lib/insforge-deployment-config.mjs";
+ import { publishCloudPromptBilling } from "../../lib/cloud-prompt-policy.js";
+ import { AccountSection } from "./AccountSection.jsx";
+ import { CloudSection } from "./CloudSection.jsx";
+@@ -35,6 +36,8 @@ function SharedSettingsSections() {
+ }
+ let count = 0;
+ beforeEach(() => {
++  vi.stubEnv("VITE_INSFORGE_BASE_URL", OFFICIAL_INSFORGE_URL);
++  vi.stubEnv("VITE_INSFORGE_ANON_KEY", "anon_" + "a".repeat(40));
+   setCopyLocale("en");
+   localStorage.clear();
+   values.userId = `settings-prompt-${++count}`;
+@@ -45,7 +48,14 @@ beforeEach(() => {
+   publishCloudPromptBilling("account", { membership: { status: "free", environment: "live", phase: "active",
+     trial_available: true, can_read_cloud: false, can_upload_cloud: false }, machine_count: 2 }, values.userId);
+ });
+-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
++afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
++
++it("shows only the self-hosted disclosure by default even with a cached Cloud catalog", () => {
++  vi.unstubAllEnvs();
++  render(<MemoryRouter><SharedSettingsSections /></MemoryRouter>);
++  const toggle = screen.getByRole("switch", { name: copy("settings.account.cloudSync") });
++  expect(toggle).toHaveAccessibleDescription(copy("cloud.self_host.sync_hint"));
++});
+ 
+ it("waits for the user's sync action and keeps the existing free-sync operation available", async () => {
+   render(<MemoryRouter><SharedSettingsSections /></MemoryRouter>);
+diff --git a/dashboard/src/contexts/__tests__/InsforgeAuthContext.reconnect.test.jsx b/dashboard/src/contexts/__tests__/InsforgeAuthContext.reconnect.test.jsx
+index 082088bc03b1b20186978da16b2880d12a658449..cb7adf5ae55e1c8b19abd4dad43f839871199e8c 100644
+--- a/dashboard/src/contexts/__tests__/InsforgeAuthContext.reconnect.test.jsx
++++ b/dashboard/src/contexts/__tests__/InsforgeAuthContext.reconnect.test.jsx
+@@ -13,6 +13,7 @@ const client = { auth };
+ vi.mock("../../lib/insforge-config", () => ({
+   getOrCreateInsforgeClient: () => client,
+   isCloudInsforgeConfigured: () => true, isOfficialInsforgeInstance: () => false,
++  isFirstPartyInsforgeInstance: () => false,
+   isCurrentInsforgeClient: value => value === client, shouldRestoreInsforgeSession: () => true,
+   getInsforgeConnectionHost: () => null, getInsforgeConfigurationError: () => null,
+   allowInsforgeSessionRestore: vi.fn(), INSFORGE_INSTANCE_CHANGED_EVENT: "tt.insforgeInstanceChanged",
+diff --git a/dashboard/src/lib/insforge-config.test.ts b/dashboard/src/lib/insforge-config.test.ts
+index 8178f20070af258c28771f6a5195fa0a4f470c17..8843ec18a97232ec67da5df3dde8ef48a2b3f804 100644
+--- a/dashboard/src/lib/insforge-config.test.ts
++++ b/dashboard/src/lib/insforge-config.test.ts
+@@ -18,8 +18,11 @@ beforeEach(() => {
+ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); delete window.__TOKENTRACKER_RUNTIME_CONFIG__; });
+ 
+ describe("instance-bound frontend SDK", () => {
+-  it("keeps the official singleton and OAuth callback behavior without runtime overrides", async () => {
++  it("uses the maplex singleton and OAuth callbacks without enabling official Cloud by default", async () => {
+     const config = await import("./insforge-config");
++    expect(config.getInsforgeRemoteUrl()).toBe("https://insforge.maplex.top");
++    expect(config.isOfficialInsforgeInstance()).toBe(false);
++    expect(config.isFirstPartyInsforgeInstance()).toBe(true);
+     const client = config.getOrCreateInsforgeClient();
+     expect(config.getOrCreateInsforgeClient()).toBe(client);
+     expect(sdk.create).toHaveBeenCalledTimes(1);
+@@ -66,7 +69,20 @@ describe("instance-bound frontend SDK", () => {
+     expect(config.isCurrentInsforgeClient(replacement)).toBe(true);
+     expect(config.shouldRestoreInsforgeSession()).toBe(false);
+   });
+-  it("keeps the old session restore path during the migration window", async () => {
++  it("never migrates a maplex session to the official backend", async () => {
++    const { CLOUDFLARE_API_URL } = await import("./insforge-deployment-config.mjs");
++    const config = await import("./insforge-config");
++    const original: any = config.getOrCreateInsforgeClient();
++    hostedBackend(CLOUDFLARE_API_URL);
++    expect(config.getOrCreateInsforgeClient()).not.toBe(original);
++    expect(original.tokenManager.clearSession).toHaveBeenCalledTimes(1);
++    expect(config.shouldRestoreInsforgeSession()).toBe(false);
++    expect(sdk.create.mock.calls.at(-1)?.[0].auth.detectOAuthCallback).toBe(false);
++  });
++  it("keeps the old official session restore path during the migration window", async () => {
++    const { OFFICIAL_INSFORGE_URL } = await import("./insforge-deployment-config.mjs");
++    window.__TOKENTRACKER_RUNTIME_CONFIG__ = { baseUrl: OFFICIAL_INSFORGE_URL, anonKey: anon("legacy") };
++    localStorage.setItem("tt.insforge.instance", OFFICIAL_INSFORGE_URL);
+     const config = await import("./insforge-config");
+     const original: any = config.getOrCreateInsforgeClient();
+     window.__TOKENTRACKER_RUNTIME_CONFIG__ = {
+diff --git a/dashboard/src/lib/insforge-deployment-config.test.js b/dashboard/src/lib/insforge-deployment-config.test.js
+index 515bc85ae2b17c6e0f65efbda9fbdb5f0cdcae3b..517a0fdd85f6f6b86af97663c81c4e1f174062c2 100644
+--- a/dashboard/src/lib/insforge-deployment-config.test.js
++++ b/dashboard/src/lib/insforge-deployment-config.test.js
+@@ -8,8 +8,9 @@ const malformedOpaque = ["anon_", ...[39, 41, 63, 65].map(length => "anon_" + "a
+   "anon__" + "a".repeat(40), "an0n_" + "a".repeat(40), "ik_" + "a".repeat(40), "ik_" + anon, "a".repeat(64)];
+ 
+ describe("public backend configuration", () => {
+-  it("preserves the official default and accepts an explicit private public-key pair", () => {
+-    expect(validateInsforgeDeployment({ defaultAnonKey: anon })).toMatchObject({ baseUrl: OFFICIAL_INSFORGE_URL, anonKey: anon, errorCode: null });
++  it("defaults to maplex and accepts explicit official and private deployments", () => {
++    expect(validateInsforgeDeployment({ defaultAnonKey: anon })).toMatchObject({ baseUrl: "https://insforge.maplex.top", anonKey: anon, errorCode: null });
++    expect(validateInsforgeDeployment({ baseUrl: OFFICIAL_INSFORGE_URL, anonKey: anon })).toMatchObject({ baseUrl: OFFICIAL_INSFORGE_URL, anonKey: anon, errorCode: null });
+     expect(validateInsforgeDeployment({ baseUrl: "https://private.example/", anonKey: anon })).toMatchObject({ baseUrl: "https://private.example", anonKey: anon, errorCode: null });
+   });
+   it("never borrows the official key for a custom URL, including an explicitly copied default", () => {
+@@ -36,7 +37,7 @@ describe("public backend configuration", () => {
+       errorCode: null,
+     });
+     expect(validateInsforgeBuildEnv({ VITE_INSFORGE_BASE_URL: "http://localhost.evil.com:7130", VITE_INSFORGE_ANON_KEY: anon }).errorCode).toBe("invalid_backend_url");
+-    expect(validateInsforgeBuildEnv({}).baseUrl).toBe(OFFICIAL_INSFORGE_URL);
++    expect(validateInsforgeBuildEnv({}).baseUrl).toBe("https://insforge.maplex.top");
+   });
+   it.each([40, 64])("accepts an explicit %s-character opaque public key through deployment and both build naming pairs", (length) => {
+     const key = opaque(length);

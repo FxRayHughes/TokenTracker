@@ -1,0 +1,501 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: maplex <maplex@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 16:51:20 +0800
+Subject: [PATCH 11/11] fix: preserve custom quota publishing and test maplex
+ isolation during cutover
+
+
+diff --git a/dashboard/src/components/settings/CloudRebuildControl.test.jsx b/dashboard/src/components/settings/CloudRebuildControl.test.jsx
+index a5a15fd413e77a09f23a60c7fd859be6fc494eac..b1ad304d4f124cd6ea4c00005a480e8e75257396 100644
+--- a/dashboard/src/components/settings/CloudRebuildControl.test.jsx
++++ b/dashboard/src/components/settings/CloudRebuildControl.test.jsx
+@@ -5,7 +5,10 @@ import { CloudRebuildControl, CloudSyncRow } from "./CloudSection.jsx";
+ const state = vi.hoisted(() => ({ rebuild: vi.fn(), official: true, prompt: {} }));
+ vi.mock("../../lib/cloud-sync", () => ({ rebuildCloudDeviceUsage: (...args) => state.rebuild(...args) }));
+ vi.mock("../../lib/copy", () => ({ copy: key => key }));
+-vi.mock("../../lib/insforge-config", () => ({ isOfficialInsforgeInstance: () => state.official }));
++vi.mock("../../lib/insforge-config", () => ({
++  isOfficialInsforgeInstance: () => state.official,
++  getInsforgeRemoteUrl: () => state.official ? "https://api.tokentracker.cc" : "https://insforge.maplex.top",
++}));
+ vi.mock("../../lib/cloud-prompt-policy.js", () => ({ readCloudPromptState: () => state.prompt, clearCloudPromptIntent: vi.fn(), recordCloudPromptIntent: vi.fn() }));
+ vi.mock("../cloud/CloudContextualPrompt.jsx", () => ({ CloudContextualPrompt: () => null }));
+ vi.mock("../cloud/CloudMembershipCard.jsx", () => ({ CloudMembershipCard: () => null }));
+diff --git a/dashboard/src/components/settings/CloudSection.jsx b/dashboard/src/components/settings/CloudSection.jsx
+index 36c6c764ed29ff00f22b2f9498c2129e2658ae68..d3df57a1406b75b9acc76ca0ec7d1b45185f3f26 100644
+--- a/dashboard/src/components/settings/CloudSection.jsx
++++ b/dashboard/src/components/settings/CloudSection.jsx
+@@ -3,6 +3,7 @@ import { Loader2, RefreshCw } from "lucide-react";
+ import { copy } from "../../lib/copy";
+ import { clearCloudPromptIntent, recordCloudPromptIntent, readCloudPromptState } from "../../lib/cloud-prompt-policy.js";
+ import { isOfficialInsforgeInstance } from "../../lib/insforge-config";
++import { currentInstanceId } from "../../lib/maplex-board.js";
+ import { CloudMembershipCard } from "../cloud/CloudMembershipCard.jsx";
+ import { BillingNotice } from "../cloud/CloudBillingParts.jsx";
+ import { CloudContextualPrompt } from "../cloud/CloudContextualPrompt.jsx";
+@@ -57,7 +58,7 @@ export function CloudSyncRow({ settings }) {
+           </span>
+       </div>
+       <div id={hintId} className="pb-3 text-xs leading-relaxed text-oai-gray-600 dark:text-oai-gray-400 sm:pl-7">
+-        {officialCloud && <p>{copy("settings.account.cloudSyncHint")}</p>}
++        {currentInstanceId() !== "maplex" && <p>{copy("settings.account.cloudSyncHint")}</p>}
+         <p>{officialCloud ? copy("settings.account.cloudQuotaHint") : copy("cloud.self_host.sync_hint")}</p>
+       </div>
+       {settings.cloudSyncOn && settings.cloudSyncPending ? (
+diff --git a/src/lib/cloud-device-limits.js b/src/lib/cloud-device-limits.js
+index 3e0b3982bed94aaeb949687463615e1ea8ea7d60..2b9f69d8f644374b2337eca906a8e3c90492d3bd 100644
+--- a/src/lib/cloud-device-limits.js
++++ b/src/lib/cloud-device-limits.js
+@@ -1,6 +1,6 @@
+ "use strict";
+ 
+-const { CLOUDFLARE_API_URL, dataBaseUrlFor } = require("./runtime-config");
++const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL, dataBaseUrlFor } = require("./runtime-config");
+ 
+ // New local providers and new window types require explicit review on both
+ // sides of this boundary. Never forward raw readings, labels or provenance.
+@@ -112,8 +112,8 @@ function createCloudLimitsPublisher({ getRuntime, enabled }) {
+     if (!binding || !pending || !enabled() || runtime.configurationError ||
+         runtime.baseUrl !== binding.baseUrl || pending.baseUrl !== binding.baseUrl) return;
+     const base = dataBaseUrlFor(binding.baseUrl);
+-    // The device-limits endpoint exists only on the official Worker.
+-    if (base !== CLOUDFLARE_API_URL) return;
++    // maplex does not deploy device-limits. Other custom servers may support it.
++    if (base === DEFAULT_BASE_URL) return;
+     // The Worker requires a strictly newer capture. Its 15-minute cooldown
+     // outlasts the 10-minute cache, so recheck each window before sending:
+     // one expired, unchanged reading must not discard newer observations.
+@@ -126,6 +126,7 @@ function createCloudLimitsPublisher({ getRuntime, enabled }) {
+     nextAllowed = Date.now() + 60_000;
+     try {
+       const headers = { "Content-Type": "application/json", Authorization: `Bearer ${binding.token}` };
++      if (base !== CLOUDFLARE_API_URL && runtime.anonKey) headers.apikey = runtime.anonKey;
+       const res = await fetch(`${base}/functions/tokentracker-device-limits`, {
+         method: "POST", redirect: "error", signal: active.signal, headers, body: JSON.stringify(body),
+       });
+diff --git a/test/cloud-account.test.js b/test/cloud-account.test.js
+index 6105a1cc49a32de64cbc51c3ec319d9bcc553340..6909408cdbe655717b49077863eb25c554e69ee5 100644
+--- a/test/cloud-account.test.js
++++ b/test/cloud-account.test.js
+@@ -21,6 +21,7 @@ const {
+ test("official Cloudflare account reads preserve the old bearer without falling back to InsForge", async () => {
+   const calls = [];
+   await assert.rejects(fetchAccountFunction({
++    baseUrl: require("../src/lib/runtime-config").OFFICIAL_INSFORGE_URL,
+     slug: "tokentracker-account-summary",
+     anonKey: "public-anon",
+     accessToken: "legacy-access",
+diff --git a/test/cloud-device-limits.test.js b/test/cloud-device-limits.test.js
+index 875cc162414e1aa4620dce3bc7cef39a74d12fc6..4ac65f2e270fcb626b6c47e78c86d7886aec40ff 100644
+--- a/test/cloud-device-limits.test.js
++++ b/test/cloud-device-limits.test.js
+@@ -3,7 +3,7 @@
+ const assert = require("node:assert/strict");
+ const { test } = require("node:test");
+ const { setImmediate: nextTurn } = require("node:timers/promises");
+-const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL } = require("../src/lib/runtime-config");
++const { DEFAULT_BASE_URL, OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL } = require("../src/lib/runtime-config");
+ const { USAGE_LIMITS_PROVIDER_IDS, publicUsageLimitsSnapshot } = require("../src/lib/usage-limits");
+ const { createCloudLimitsPublisher, cloudLimitsSnapshot } = require("../src/lib/cloud-device-limits");
+ 
+@@ -82,7 +82,7 @@ test("capture time is the oldest included observation, never the age of a fresh
+ test("the 15-minute Worker gate admits newer changes even when a cached window previously pinned the batch time", async t => {
+   let now = start;
+   t.mock.method(Date, "now", () => now);
+-  const baseUrl = DEFAULT_BASE_URL;
++  const baseUrl = OFFICIAL_INSFORGE_URL;
+   const publisher = createCloudLimitsPublisher({ getRuntime: () => ({ baseUrl }), enabled: () => true });
+   const sent = [];
+   t.mock.method(globalThis, "fetch", async (_, init) => {
+@@ -117,7 +117,7 @@ test("the 15-minute Worker gate admits newer changes even when a cached window p
+ });
+ 
+ test("a later poll can add an older cached provider without losing updated readings or accepting a late earlier poll", async t => {
+-  const baseUrl = DEFAULT_BASE_URL;
++  const baseUrl = OFFICIAL_INSFORGE_URL;
+   const publisher = createCloudLimitsPublisher({ getRuntime: () => ({ baseUrl }), enabled: () => true });
+   const post = t.mock.method(globalThis, "fetch", async () => Response.json({ ok: true }));
+   t.mock.method(Date, "now", () => start);
+@@ -134,8 +134,19 @@ test("a later poll can add an older cached provider without losing updated readi
+   assert.deepEqual(body.windows.map(w => w.used_percent), [55, 90]);
+ });
+ 
++test("maplex never sends limits to the official Worker or its unsupported local endpoint", async t => {
++  t.mock.method(Date, "now", () => start);
++  const post = t.mock.method(globalThis, "fetch", async () => Response.json({ ok: true }));
++  const baseUrl = DEFAULT_BASE_URL;
++  const publisher = createCloudLimitsPublisher({ getRuntime: () => ({ baseUrl }), enabled: () => true });
++  publisher.bind("owner", baseUrl, "fixture");
++  publisher.observe(sample(start), baseUrl, publisher.generation);
++  await nextTurn();
++  assert.equal(post.mock.callCount(), 0);
++});
++
+ test("a delayed read cannot cross owner, host, reset time or opt-out boundaries", async t => {
+-  let now = start, enabled = true, baseUrl = DEFAULT_BASE_URL;
++  let now = start, enabled = true, baseUrl = OFFICIAL_INSFORGE_URL;
+   t.mock.method(Date, "now", () => now);
+   const post = t.mock.method(globalThis, "fetch", async () => Response.json({ ok: true }));
+   const publisher = createCloudLimitsPublisher({ getRuntime: () => ({ baseUrl }), enabled: () => enabled });
+@@ -161,7 +172,7 @@ test("a delayed read cannot cross owner, host, reset time or opt-out boundaries"
+ test("a device uses its bound data endpoint, honors server cadence, and stops retrying a rejected token", async t => {
+   let now = start;
+   t.mock.method(Date, "now", () => now);
+-  const target = DEFAULT_BASE_URL;
++  const target = OFFICIAL_INSFORGE_URL;
+   const publisher = createCloudLimitsPublisher({ getRuntime: () => ({ baseUrl: target, anonKey: "fixture" }), enabled: () => true });
+   const post = t.mock.method(globalThis, "fetch", async () => {
+     if (now === start) return Response.json({ next_allowed_at: iso(start + 900_000) });
+diff --git a/test/cloud-device-token.test.js b/test/cloud-device-token.test.js
+index 47b207e3e9b451ceb9d5d1b1bd3ab515690a1e72..682098cb75de4bc1006dce92a4e098dc387e98f4 100644
+--- a/test/cloud-device-token.test.js
++++ b/test/cloud-device-token.test.js
+@@ -6,7 +6,7 @@ const os = require("node:os");
+ const path = require("node:path");
+ const { test } = require("node:test");
+ const { bindCloudUploadOwner, createCloudDeviceTokenStore } = require("../src/lib/cloud-device-token");
+-const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL } = require("../src/lib/runtime-config");
++const { DEFAULT_BASE_URL, OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL } = require("../src/lib/runtime-config");
+ 
+ const binding = { userId: "account-a", baseUrl: "https://backend.test", machineId: "machine-a" };
+ 
+@@ -23,7 +23,7 @@ test("official same-owner cutover preserves the complete cursor and throttle acr
+   const throttle = path.join(dir, "upload.throttle.json");
+   const prefix = '{"offset":123,"cloudBaselineOffset":123,"updatedAt":"before","note":"keep"}';
+   const cooldown = '{"serverNextAllowedAtMs":1796126400000}';
+-  await fs.writeFile(owner, JSON.stringify({ ownerId: "A", baseUrl: DEFAULT_BASE_URL + "/" }));
++  await fs.writeFile(owner, JSON.stringify({ ownerId: "A", baseUrl: OFFICIAL_INSFORGE_URL + "/" }));
+   await fs.writeFile(state, prefix);
+   await fs.writeFile(throttle, cooldown);
+   bindCloudUploadOwner(dir, "A", CLOUDFLARE_API_URL + "/");
+@@ -34,11 +34,12 @@ test("official same-owner cutover preserves the complete cursor and throttle acr
+ });
+ 
+ for (const [label, previous, next] of [
+-  ["different account", { ownerId: "B", baseUrl: DEFAULT_BASE_URL }, CLOUDFLARE_API_URL],
++  ["maplex to Cloudflare", { ownerId: "A", baseUrl: DEFAULT_BASE_URL }, CLOUDFLARE_API_URL],
++  ["different account", { ownerId: "B", baseUrl: OFFICIAL_INSFORGE_URL }, CLOUDFLARE_API_URL],
+   ["different custom backend", { ownerId: "A", baseUrl: "https://one.test" }, "https://two.test"],
+   ["custom to official", { ownerId: "A", baseUrl: "https://one.test" }, CLOUDFLARE_API_URL],
+-  ["official rollback", { ownerId: "A", baseUrl: CLOUDFLARE_API_URL }, DEFAULT_BASE_URL],
+-  ["malformed binding", { ownerId: "A", baseUrl: [DEFAULT_BASE_URL] }, CLOUDFLARE_API_URL],
++  ["official rollback", { ownerId: "A", baseUrl: CLOUDFLARE_API_URL }, OFFICIAL_INSFORGE_URL],
++  ["malformed binding", { ownerId: "A", baseUrl: [OFFICIAL_INSFORGE_URL] }, CLOUDFLARE_API_URL],
+   ["unbound cursor", null, CLOUDFLARE_API_URL],
+ ]) {
+   test(`upload binding resets the cursor and clears throttle on ${label}`, async (t) => {
+diff --git a/test/device-login.test.js b/test/device-login.test.js
+index 81565cd08e4605354b472ac210d3e23059ba650c..111160b65fcddb1a04d07a643dae961515ec6de5 100644
+--- a/test/device-login.test.js
++++ b/test/device-login.test.js
+@@ -9,7 +9,7 @@ const path = require("node:path");
+ const { cmdDeviceLogin, pollOnce } = require("../src/commands/device-login");
+ const { cmdSync } = require("../src/commands/sync");
+ const { createLocalApiHandler } = require("../src/lib/local-api");
+-const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL } = require("../src/lib/runtime-config");
++const { OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL } = require("../src/lib/runtime-config");
+ const { bindPublicInstance } = require("./helpers/public-instance-fixture");
+ const { withHome } = require("./helpers/with-home");
+ const publicAnon = [Buffer.from('{"alg":"HS256"}').toString("base64url"),
+@@ -187,15 +187,16 @@ for (const [approvedOwner, savedFingerprint] of [["A", true], ["A", false], ["B"
+     const tracker = path.join(home, ".tokentracker", "tracker");
+     const file = name => path.join(tracker, name);
+     const read = name => fs.readFile(file(name), "utf8");
+-    await bindPublicInstance(tracker, DEFAULT_BASE_URL, publicAnon, { machineId: "machine-1234", user_id: "A",
+-      deviceToken: "old-device", deviceTokenBaseUrl: DEFAULT_BASE_URL });
++    await bindPublicInstance(tracker, OFFICIAL_INSFORGE_URL, publicAnon, { backendChoice: "official",
++      dashboardUrl: "https://www.tokentracker.cc", machineId: "machine-1234", user_id: "A",
++      deviceToken: "old-device", deviceTokenBaseUrl: OFFICIAL_INSFORGE_URL });
+     if (!savedFingerprint) await fs.unlink(file("runtime-instance.json"));
+     const row = { source: "claude", model: "m", hour_start: "2026-11-30T10:00:00Z", total_tokens: 11 };
+     const line = JSON.stringify(row) + "\n";
+     const offset = Buffer.byteLength(line);
+     const state = JSON.stringify({ offset, cloudBaselineOffset: offset, updatedAt: "before-login" });
+     const cooldown = JSON.stringify({ nextAllowedAtMs: Date.now() + 3_600_000 });
+-    const owner = JSON.stringify({ ownerId: "A", baseUrl: DEFAULT_BASE_URL });
++    const owner = JSON.stringify({ ownerId: "A", baseUrl: OFFICIAL_INSFORGE_URL });
+     await fs.writeFile(file("queue.jsonl"), line);
+     await fs.writeFile(file("queue.state.json"), state);
+     await fs.writeFile(file("upload.throttle.json"), cooldown);
+@@ -220,7 +221,7 @@ for (const [approvedOwner, savedFingerprint] of [["A", true], ["A", false], ["B"
+       assert.equal(await read("queue.state.json"), state);
+       assert.equal(await read("upload.throttle.json"), cooldown);
+       assert.equal(await read("cloud-upload-owner.json"), owner);
+-      assert.equal(JSON.parse(await read("config.json")).baseUrl, DEFAULT_BASE_URL);
++      assert.equal(JSON.parse(await read("config.json")).baseUrl, OFFICIAL_INSFORGE_URL);
+     } });
+     const config = JSON.parse(await read("config.json"));
+     assert.equal(config.baseUrl, CLOUDFLARE_API_URL);
+diff --git a/test/legacy-baseurl-migration.test.js b/test/legacy-baseurl-migration.test.js
+index 6739035892fd0f4efd5f42d2e81ff5693877ed33..0913e8191d2af5bc02ad871bce20b753775e9a7a 100644
+--- a/test/legacy-baseurl-migration.test.js
++++ b/test/legacy-baseurl-migration.test.js
+@@ -12,10 +12,11 @@ const {
+   resolveRuntimeConfig,
+   isLegacyInsforgeBaseUrl,
+   DEFAULT_BASE_URL,
++  DEFAULT_ANON_KEY,
+ } = require("../src/lib/runtime-config");
+ 
+ const LEGACY_BASE_URL = "https://b46ug8xu.us-east.insforge.app";
+-const OFFICIAL_INGEST_URL = "https://api.tokentracker.cc/functions/tokentracker-ingest";
++const MAPLEX_INGEST_URL = functionUrlFor(DEFAULT_BASE_URL, "tokentracker-ingest");
+ 
+ async function withTempHome(fn) {
+   const home = await fs.mkdtemp(path.join(os.tmpdir(), "tokentracker-legacy-baseurl-"));
+@@ -231,8 +232,8 @@ test("sync preserves the legacy device token and replays the queue to the curren
+     assert.equal(queueState.note, "reset_after_legacy_baseurl_migration_2026_07");
+ 
+     assert.equal(ingestCalls.length, 1);
+-    assert.equal(ingestCalls[0].url, OFFICIAL_INGEST_URL);
+-    assert.equal(ingestCalls[0].options.headers.apikey, undefined);
++    assert.equal(ingestCalls[0].url, MAPLEX_INGEST_URL);
++    assert.equal(ingestCalls[0].options.headers.apikey, DEFAULT_ANON_KEY);
+     assert.equal(ingestCalls[0].options.headers.Authorization, "Bearer legacy-token");
+     assert.deepEqual(JSON.parse(ingestCalls[0].options.body).hourly, [JSON.parse(queue)]);
+ 
+@@ -272,8 +273,8 @@ test("sync preserves the legacy device token and replays the queue to the curren
+     assert.equal(after.offset, Buffer.byteLength(queue) + Buffer.byteLength(pendingLine));
+     assert.equal(after.note, "manual");
+     assert.equal(ingestCalls.length, 2);
+-    assert.equal(ingestCalls[1].url, OFFICIAL_INGEST_URL);
+-    assert.equal(ingestCalls[1].options.headers.apikey, undefined);
++    assert.equal(ingestCalls[1].url, MAPLEX_INGEST_URL);
++    assert.equal(ingestCalls[1].options.headers.apikey, DEFAULT_ANON_KEY);
+     assert.equal(ingestCalls[1].options.headers.Authorization, "Bearer legacy-token");
+     assert.deepEqual(JSON.parse(ingestCalls[1].options.body).hourly, [pendingRow]);
+   });
+@@ -403,7 +404,7 @@ test("sync removes an unchanged legacy anon key after a concurrent login updates
+ 
+     assert.equal(ingestCalls.length, 2, "a different login replays immediately on its own window");
+     assert.deepEqual(JSON.parse(ingestCalls[1].body).hourly, [JSON.parse(queue), pendingRow]);
+-    assert.equal(ingestCalls[1].headers.apikey, undefined);
++    assert.equal(ingestCalls[1].headers.apikey, DEFAULT_ANON_KEY);
+     assert.equal(ingestCalls[1].headers.Authorization, "Bearer current-login-token");
+   });
+ });
+@@ -903,6 +904,6 @@ test("init leaves the migration marker for sync, which preserves credentials and
+     assert.equal(afterSync.deviceId, "legacy-device");
+     assert.equal(afterSync.machineId, "machine-1");
+     assert.equal(ingestCalls.length, 1);
+-    assert.equal(ingestCalls[0].url, OFFICIAL_INGEST_URL);
++    assert.equal(ingestCalls[0].url, MAPLEX_INGEST_URL);
+   });
+ });
+diff --git a/test/local-api-instance-config.test.js b/test/local-api-instance-config.test.js
+index 7be4fd8937af7651c43beece56d70fdd192f6f00..498fe1944e4f0159f3c0fe8c08ba06610926c3ca 100644
+--- a/test/local-api-instance-config.test.js
++++ b/test/local-api-instance-config.test.js
+@@ -229,7 +229,8 @@ test("POST instance-config restores the official cloud by persisting the officia
+   assert.equal(persisted.baseUrl, "https://srctyff5.us-east.insforge.app");
+   assert.equal(typeof persisted.anonKey, "string");
+   assert.ok(persisted.anonKey.length > 0);
+-  assert.equal("dashboardUrl" in persisted, false);
++  assert.equal(persisted.dashboardUrl, "https://www.tokentracker.cc");
++  assert.equal(persisted.backendChoice, "official");
+ });
+ 
+ test("restoring the official cloud overrides a custom environment base URL", async () => {
+diff --git a/test/runtime-config.test.js b/test/runtime-config.test.js
+index d81b81443bb8ea04380dbaa459d2c799089e038e..5a45d3beca0b685a75cdb21b5c17f80cc8256613 100644
+--- a/test/runtime-config.test.js
++++ b/test/runtime-config.test.js
+@@ -7,7 +7,7 @@ test("the official session cutover keeps a legacy-bound device token and leaves
+   const env = { TOKENTRACKER_SESSION_MIGRATION: "1" };
+   const legacy = "https://srctyff5.us-east.insforge.app";
+   const runtime = resolveRuntimeConfig({
+-    config: { baseUrl: legacy, deviceTokenBaseUrl: legacy, deviceToken: "existing-device" }, env,
++    config: { backendChoice: "official", anonKey: "anon_" + "b".repeat(40), baseUrl: legacy, deviceTokenBaseUrl: legacy, deviceToken: "existing-device" }, env,
+   });
+   assert.equal(runtime.baseUrl, "https://api.tokentracker.cc");
+   assert.equal(runtime.sessionMigrationFrom, legacy);
+@@ -21,6 +21,21 @@ test("the official session cutover keeps a legacy-bound device token and leaves
+   assert.equal(selfHosted.sessionMigrationFrom, undefined);
+ });
+ 
++test("maplex defaults keep sessions and data on the self-hosted backend during official cutover", () => {
++  const { DEFAULT_BASE_URL, dataBaseUrlFor } = require("../src/lib/runtime-config");
++  assert.equal(DEFAULT_BASE_URL, "https://insforge.maplex.top");
++  for (const config of [{}, { backendChoice: "maplex", baseUrl: DEFAULT_BASE_URL }]) {
++    const runtime = resolveRuntimeConfig({
++      config: { ...config, deviceTokenBaseUrl: DEFAULT_BASE_URL, deviceToken: "maplex-device" },
++      env: { TOKENTRACKER_SESSION_MIGRATION: "1" },
++    });
++    assert.equal(runtime.baseUrl, DEFAULT_BASE_URL);
++    assert.equal(dataBaseUrlFor(runtime.baseUrl), DEFAULT_BASE_URL);
++    assert.equal(runtime.sessionMigrationFrom, undefined);
++    assert.equal(runtime.deviceToken, "maplex-device");
++  }
++});
++
+ test("resolveRuntimeConfig prefers CLI flags over config and env", () => {
+   const config = { baseUrl: "https://config.example", deviceToken: "cfg" };
+   const result = resolveRuntimeConfig({
+diff --git a/test/sync-background.test.js b/test/sync-background.test.js
+index 2707eaa15ad941201794289e972616e7a09dad02..e2044b959ae055385fa0abf61c0094c5d95a10b8 100644
+--- a/test/sync-background.test.js
++++ b/test/sync-background.test.js
+@@ -890,13 +890,14 @@ test("background auto sync does not upload with cloud credentials", async () =>
+ 
+ for (const cliOwner of ["B", null]) {
+   test(`standalone CLI upload (user_id=${cliOwner}) between A's old binding and official cutover`, async t => {
+-    const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL } = require("../src/lib/runtime-config");
++    const { OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL } = require("../src/lib/runtime-config");
+     await withTempSyncEnv(async home => {
++      process.env.TOKENTRACKER_INSFORGE_BASE_URL = OFFICIAL_INSFORGE_URL;
+       const tracker = path.join(home, ".tokentracker", "tracker");
+       await fs.mkdir(tracker, { recursive: true });
+       const write = (file, data) => fs.writeFile(path.join(tracker, file), JSON.stringify(data));
+       await write("cloud-sync-pref.json", { enabled: true });
+-      await write("cloud-upload-owner.json", { ownerId: "A", baseUrl: DEFAULT_BASE_URL });
++      await write("cloud-upload-owner.json", { ownerId: "A", baseUrl: OFFICIAL_INSFORGE_URL });
+       const rows = [11, 22].map((total_tokens, i) => ({
+         source: "claude", model: "m" + i, hour_start: "2026-11-30T10:00:00Z", total_tokens,
+       }));
+@@ -905,7 +906,8 @@ for (const cliOwner of ["B", null]) {
+       await fs.writeFile(path.join(tracker, "queue.jsonl"), lines.join(""));
+       await write("queue.state.json", { offset: prefix, cloudBaselineOffset: prefix });
+       await write("upload.throttle.json", { nextAllowedAtMs: Date.now() + 86_400_000 });
+-      await write("config.json", { deviceToken: "cli-token", ...(cliOwner ? { user_id: cliOwner } : {}) });
++      await write("config.json", { backendChoice: "official", baseUrl: OFFICIAL_INSFORGE_URL,
++        deviceTokenBaseUrl: OFFICIAL_INSFORGE_URL, deviceToken: "cli-token", ...(cliOwner ? { user_id: cliOwner } : {}) });
+       const uploads = [];
+       t.mock.method(global, "fetch", async (_url, init) => {
+         uploads.push([init.headers.Authorization, JSON.parse(init.body).hourly]);
+@@ -918,7 +920,7 @@ for (const cliOwner of ["B", null]) {
+         assert.deepEqual(JSON.parse(await fs.readFile(path.join(tracker, "queue.state.json"))),
+           { offset: prefix, cloudBaselineOffset: prefix });
+         assert.deepEqual(JSON.parse(await fs.readFile(path.join(tracker, "cloud-upload-owner.json"))),
+-          { ownerId: "A", baseUrl: DEFAULT_BASE_URL });
++          { ownerId: "A", baseUrl: OFFICIAL_INSFORGE_URL });
+         assert.ok(JSON.parse(await fs.readFile(path.join(tracker, "upload.throttle.json"))).nextAllowedAtMs > Date.now());
+         return;
+       }
+@@ -928,6 +930,7 @@ for (const cliOwner of ["B", null]) {
+       assert.equal(owner.ownerId, cliOwner);
+       await sync();
+       assert.equal(uploads.length, 1, "the same CLI credential keeps its checkpoint");
++      process.env.TOKENTRACKER_SESSION_MIGRATION = "1";
+       process.env.TOKENTRACKER_LOCAL_SYNC_DEVICE_TOKEN = "local-token";
+       process.env.TOKENTRACKER_INSFORGE_BASE_URL = CLOUDFLARE_API_URL;
+       process.env.TOKENTRACKER_CLOUD_OWNER_ID = "A";
+@@ -1046,7 +1049,7 @@ async function localDailyTotal(tracker, queue, day) {
+ }
+ 
+ function officialCutoverFixture() {
+-  const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL } = require("../src/lib/runtime-config");
++  const { OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL } = require("../src/lib/runtime-config");
+   const hourly = (hour_start, total_tokens, model = "m") => ({
+     source: "claude", model, hour_start, input_tokens: total_tokens, total_tokens,
+   });
+@@ -1057,14 +1060,14 @@ function officialCutoverFixture() {
+   const seedOfficialFingerprint = async (tracker) => {
+     const crypto = require("node:crypto");
+     const anon = process.env.TOKENTRACKER_INSFORGE_ANON_KEY || "";
+-    const fingerprint = crypto.createHash("sha256").update(`${DEFAULT_BASE_URL}\0${anon}`).digest("hex");
++    const fingerprint = crypto.createHash("sha256").update(`${OFFICIAL_INSFORGE_URL}\0${anon}`).digest("hex");
+     await fs.writeFile(path.join(tracker, "runtime-instance.json"), JSON.stringify({ fingerprint }));
+   };
+-  return { DEFAULT_BASE_URL, CLOUDFLARE_API_URL, hourly, bucketKey, seedOfficialFingerprint };
++  return { OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL, hourly, bucketKey, seedOfficialFingerprint };
+ }
+ 
+ test("official cutover does not overlay an ambiguous legacy hourly winner as 55", async (t) => {
+-  const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL, hourly, bucketKey, seedOfficialFingerprint } = officialCutoverFixture();
++  const { OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL, hourly, bucketKey, seedOfficialFingerprint } = officialCutoverFixture();
+   await withTempSyncEnv(async (home) => {
+     process.env.TZ = "Asia/Singapore";
+     const tracker = path.join(home, ".tokentracker", "tracker");
+@@ -1074,7 +1077,7 @@ test("official cutover does not overlay an ambiguous legacy hourly winner as 55"
+     const context = { home, trackerDataDir: tracker, scanSources: [] };
+     const write = (file, data) => fs.writeFile(path.join(tracker, file), JSON.stringify(data));
+     await write("cloud-sync-pref.json", { enabled: true });
+-    await write("cloud-upload-owner.json", { ownerId: "A", baseUrl: DEFAULT_BASE_URL });
++    await write("cloud-upload-owner.json", { ownerId: "A", baseUrl: OFFICIAL_INSFORGE_URL });
+     process.env.TOKENTRACKER_INSFORGE_BASE_URL = CLOUDFLARE_API_URL;
+     process.env.TOKENTRACKER_SESSION_MIGRATION = "1";
+     process.env.TOKENTRACKER_LOCAL_SYNC_DEVICE_TOKEN = "test-device";
+@@ -1141,7 +1144,7 @@ test("official cutover does not overlay an ambiguous legacy hourly winner as 55"
+ });
+ 
+ async function checkCappedRepair(t, superseded) {
+-  const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL, hourly, bucketKey, seedOfficialFingerprint } = officialCutoverFixture();
++  const { OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL, hourly, bucketKey, seedOfficialFingerprint } = officialCutoverFixture();
+   await withTempSyncEnv(async (home) => {
+     process.env.TZ = "Asia/Singapore";
+     const tracker = path.join(home, ".tokentracker", "tracker");
+@@ -1151,7 +1154,7 @@ async function checkCappedRepair(t, superseded) {
+     const context = { home, trackerDataDir: tracker, scanSources: [] };
+     const write = (file, data) => fs.writeFile(path.join(tracker, file), JSON.stringify(data));
+     await write("cloud-sync-pref.json", { enabled: true });
+-    await write("cloud-upload-owner.json", { ownerId: "A", baseUrl: DEFAULT_BASE_URL });
++    await write("cloud-upload-owner.json", { ownerId: "A", baseUrl: OFFICIAL_INSFORGE_URL });
+     process.env.TOKENTRACKER_INSFORGE_BASE_URL = CLOUDFLARE_API_URL;
+     process.env.TOKENTRACKER_SESSION_MIGRATION = "1";
+     process.env.TOKENTRACKER_LOCAL_SYNC_DEVICE_TOKEN = "test-device";
+@@ -1221,7 +1224,7 @@ test("a capped window cannot overwrite its acknowledged 40 with a superseded que
+   t => checkCappedRepair(t, true));
+ 
+ test("hourly repairs do not eat an incomplete queue tail or skip it as acknowledged", async (t) => {
+-  const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL, hourly, bucketKey, seedOfficialFingerprint } = officialCutoverFixture();
++  const { OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL, hourly, bucketKey, seedOfficialFingerprint } = officialCutoverFixture();
+   await withTempSyncEnv(async (home) => {
+     const tracker = path.join(home, ".tokentracker", "tracker");
+     await fs.mkdir(tracker, { recursive: true });
+@@ -1230,7 +1233,7 @@ test("hourly repairs do not eat an incomplete queue tail or skip it as acknowled
+     const context = { home, trackerDataDir: tracker, scanSources: [] };
+     const write = (file, data) => fs.writeFile(path.join(tracker, file), JSON.stringify(data));
+     await write("cloud-sync-pref.json", { enabled: true });
+-    await write("cloud-upload-owner.json", { ownerId: "A", baseUrl: DEFAULT_BASE_URL });
++    await write("cloud-upload-owner.json", { ownerId: "A", baseUrl: OFFICIAL_INSFORGE_URL });
+     process.env.TOKENTRACKER_INSFORGE_BASE_URL = CLOUDFLARE_API_URL;
+     process.env.TOKENTRACKER_SESSION_MIGRATION = "1";
+     process.env.TOKENTRACKER_LOCAL_SYNC_DEVICE_TOKEN = "test-device";
+@@ -1278,7 +1281,7 @@ test("hourly repairs do not eat an incomplete queue tail or skip it as acknowled
+ });
+ 
+ async function checkEofHourlyRepair(t, checkpoint) {
+-  const { DEFAULT_BASE_URL, CLOUDFLARE_API_URL, hourly, bucketKey, seedOfficialFingerprint } = officialCutoverFixture();
++  const { OFFICIAL_INSFORGE_URL, CLOUDFLARE_API_URL, hourly, bucketKey, seedOfficialFingerprint } = officialCutoverFixture();
+   await withTempSyncEnv(async (home) => {
+     const tracker = path.join(home, ".tokentracker", "tracker");
+     await fs.mkdir(tracker, { recursive: true });
+@@ -1287,7 +1290,7 @@ async function checkEofHourlyRepair(t, checkpoint) {
+     const context = { home, trackerDataDir: tracker, scanSources: [] };
+     const write = (file, data) => fs.writeFile(path.join(tracker, file), JSON.stringify(data));
+     await write("cloud-sync-pref.json", { enabled: true });
+-    await write("cloud-upload-owner.json", { ownerId: "A", baseUrl: DEFAULT_BASE_URL });
++    await write("cloud-upload-owner.json", { ownerId: "A", baseUrl: OFFICIAL_INSFORGE_URL });
+     process.env.TOKENTRACKER_INSFORGE_BASE_URL = CLOUDFLARE_API_URL;
+     process.env.TOKENTRACKER_SESSION_MIGRATION = "1";
+     process.env.TOKENTRACKER_LOCAL_SYNC_DEVICE_TOKEN = "test-device";
+diff --git a/test/sync-upload-batching.test.js b/test/sync-upload-batching.test.js
+index a07b25722f057cc7761e3a87ed5bdf5d9127753c..1000aa3a5c64deb12a09241277e0c47e30bc958c 100644
+--- a/test/sync-upload-batching.test.js
++++ b/test/sync-upload-batching.test.js
+@@ -33,7 +33,7 @@ const path = require("node:path");
+ const test = require("node:test");
+ 
+ const { readQueueBatch, drainQueueToCloud } = require("../src/commands/sync");
+-const { CLOUDFLARE_API_URL, DEFAULT_BASE_URL } = require("../src/lib/runtime-config");
++const { CLOUDFLARE_API_URL, DEFAULT_BASE_URL, OFFICIAL_INSFORGE_URL } = require("../src/lib/runtime-config");
+ 
+ const INGEST_STATE_LIMIT = 500; // edge contract: account_session_states.length <= 500
+ const BATCH_SIZE = 200; // production default (cmdSync autoUploadDecision.batchSize)
+@@ -70,6 +70,7 @@ test("the official ingest receipt controls automatic Cloudflare writes", async (
+     { name: "old InsForge response" },
+     { name: "disabled locally", ready: true, override: false },
+     { name: "explicit pilot", override: true, mirrors: true },
++    { name: "maplex backend", ready: true, override: true, baseUrl: DEFAULT_BASE_URL },
+     { name: "custom backend", ready: true, baseUrl: "https://custom.example" },
+     { name: "redirected receipt", ready: true, redirected: true },
+     { name: "Cloudflare unavailable", ready: true, mirrors: true, failMirror: true },
+@@ -91,7 +92,7 @@ test("the official ingest receipt controls automatic Cloudflare writes", async (
+         return response;
+       });
+       const result = await drainQueueToCloud({
+-        baseUrl: scenario.baseUrl ?? DEFAULT_BASE_URL, deviceToken: "fixture-device-token",
++        baseUrl: scenario.baseUrl ?? OFFICIAL_INSFORGE_URL, deviceToken: "fixture-device-token",
+         queuePath, queueStatePath, mirrorUsageToCloudflare: scenario.override,
+       });
+       assert.equal(result.inserted, 1);

@@ -1,17 +1,17 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: maplex <maplex@users.noreply.github.com>
 Date: Mon, 26 Oct 2026 08:43:52 +0800
-Subject: [PATCH 3/8] maplex: links and native auto-updaters target the fork;
+Subject: [PATCH 03/11] maplex: links and native auto-updaters target the fork;
  allow X.Y.Z.N
 
 
 diff --git a/TokenTrackerBar/TokenTrackerBar/Services/NativeBridge.swift b/TokenTrackerBar/TokenTrackerBar/Services/NativeBridge.swift
-index cb0a8ff3aa4b70eebcb436ec3acc9e6e4c1d3550..e521f4d23818b98a62cfb84a75b5978b2743c09c 100644
+index 27bb7fb260d562001e4a094a9a753e4fc2adc628..bed69ac4197cbfed34b0052b267830ed8798d43b 100644
 --- a/TokenTrackerBar/TokenTrackerBar/Services/NativeBridge.swift
 +++ b/TokenTrackerBar/TokenTrackerBar/Services/NativeBridge.swift
-@@ -562,7 +562,7 @@ final class NativeBridge {
-                 self?.pushSettings()
+@@ -581,7 +581,7 @@ final class NativeBridge {
              }
+             #endif
          case "openAbout":
 -            if let url = URL(string: "https://github.com/xiufengsun/TokenTracker") {
 +            if let url = URL(string: "https://github.com/FxRayHughes/TokenTracker") {
@@ -19,11 +19,11 @@ index cb0a8ff3aa4b70eebcb436ec3acc9e6e4c1d3550..e521f4d23818b98a62cfb84a75b5978b
              }
          case "openWidgetGallery":
 diff --git a/TokenTrackerBar/TokenTrackerBar/Services/StatusBarController.swift b/TokenTrackerBar/TokenTrackerBar/Services/StatusBarController.swift
-index 7abedb288e23a5d2f4c7cff9df8c10f48b1e757c..147b265c31afbef65c65c1cc893b817e5d324560 100644
+index 1fcef783be96c6f1618aa4cc932b8d16228034c6..3e843263812187a16817bf172a26e569db39bfae 100644
 --- a/TokenTrackerBar/TokenTrackerBar/Services/StatusBarController.swift
 +++ b/TokenTrackerBar/TokenTrackerBar/Services/StatusBarController.swift
-@@ -1411,7 +1411,7 @@ final class StatusBarController: NSObject {
-     }
+@@ -1485,7 +1485,7 @@ final class StatusBarController: NSObject {
+     #endif
  
      @objc private func openGitHub() {
 -        if let url = URL(string: "https://github.com/xiufengsun/TokenTracker") {
@@ -32,7 +32,7 @@ index 7abedb288e23a5d2f4c7cff9df8c10f48b1e757c..147b265c31afbef65c65c1cc893b817e
          }
      }
 diff --git a/TokenTrackerBar/TokenTrackerBar/Services/UpdateChecker.swift b/TokenTrackerBar/TokenTrackerBar/Services/UpdateChecker.swift
-index d252a92aed5659f529600335ddd438974bbfee5d..3701acf08d670fd5d95bf9d09c500ad90af8d60d 100644
+index c8efa3c374dfa93c4342c533b1e0a4f61ff89331..402349e23dd07aafe9741c84abb67465303fa8f4 100644
 --- a/TokenTrackerBar/TokenTrackerBar/Services/UpdateChecker.swift
 +++ b/TokenTrackerBar/TokenTrackerBar/Services/UpdateChecker.swift
 @@ -6,7 +6,7 @@ final class UpdateChecker {
@@ -81,10 +81,10 @@ index 7426fb4e033e44a2f865eb81190dc26c63ee29cc..30a645b65c0b7c9abbe653c637f656f8
          }
          return version
 diff --git a/TokenTrackerBar/TokenTrackerBar/TokenTrackerBarApp.swift b/TokenTrackerBar/TokenTrackerBar/TokenTrackerBarApp.swift
-index 5b3a533c839ea26beff46bac74f5d5ec44010ec0..4c2ca07bbba9472d9256dd21800c3c83a687d34e 100644
+index c6131f2510bae32d4418bd1bdab1015db9e2230c..003ee83eb1ea3aa7e45230da86f76af9d2949d4c 100644
 --- a/TokenTrackerBar/TokenTrackerBar/TokenTrackerBarApp.swift
 +++ b/TokenTrackerBar/TokenTrackerBar/TokenTrackerBarApp.swift
-@@ -38,7 +38,7 @@ struct TokenTrackerBarApp: App {
+@@ -41,7 +41,7 @@ struct TokenTrackerBarApp: App {
                  #if !TOKENTRACKER_NATIVE_QA
                  CommandGroup(replacing: .help) {
                      Button(Strings.menuHelp) {
@@ -94,10 +94,10 @@ index 5b3a533c839ea26beff46bac74f5d5ec44010ec0..4c2ca07bbba9472d9256dd21800c3c83
                          }
                      }
 diff --git a/TokenTrackerBar/TokenTrackerBar/Views/DynamicIslandView.swift b/TokenTrackerBar/TokenTrackerBar/Views/DynamicIslandView.swift
-index 860d5d832e7f7431780bca5b017ecc7ddfbddf8b..e8e172ededb5d5000682ab53f65626c4194bba35 100644
+index 1bf28015c659668388478eba7b1e6d33412379eb..0554415ebebe940862c7ca4c989b1f1456cbb8c8 100644
 --- a/TokenTrackerBar/TokenTrackerBar/Views/DynamicIslandView.swift
 +++ b/TokenTrackerBar/TokenTrackerBar/Views/DynamicIslandView.swift
-@@ -418,7 +418,7 @@ struct DynamicIslandView: View {
+@@ -430,7 +430,7 @@ struct DynamicIslandView: View {
          let appIcon = NSApp.applicationIconImage ?? NSImage(named: NSImage.applicationIconName) ?? NSImage()
          return HStack(spacing: 0) {
              Button(action: {
@@ -106,7 +106,7 @@ index 860d5d832e7f7431780bca5b017ecc7ddfbddf8b..e8e172ededb5d5000682ab53f65626c4
                      NSWorkspace.shared.open(url)
                  }
              }) {
-@@ -448,7 +448,7 @@ struct DynamicIslandView: View {
+@@ -465,7 +465,7 @@ struct DynamicIslandView: View {
              Spacer()
  
              Button(action: {
@@ -115,7 +115,7 @@ index 860d5d832e7f7431780bca5b017ecc7ddfbddf8b..e8e172ededb5d5000682ab53f65626c4
                      NSWorkspace.shared.open(url)
                  }
              }) {
-@@ -773,7 +773,7 @@ final class GitHubStarStore: ObservableObject {
+@@ -797,7 +797,7 @@ final class GitHubStarStore: ObservableObject {
      }
  
      func fetchStars() {
@@ -207,10 +207,10 @@ index 58748de53be8f65dc9f4d74e2af17cd1df13750f..1d2a1125b2b8f4b55aebda8b4719f6d1
          return version;
      }
 diff --git a/dashboard/src/components/LocalOnlyNotice.jsx b/dashboard/src/components/LocalOnlyNotice.jsx
-index 095d4df52ab22523d2ee4d7da5a6f40e8253b1a8..77147a24d7ac46c6e9a7cf817d8d6e31631ccbc2 100644
+index 4c3e546f09710302f85fb0731f485a799230a64e..4593a74f54caacc2648b5fe6671255e8a92251f0 100644
 --- a/dashboard/src/components/LocalOnlyNotice.jsx
 +++ b/dashboard/src/components/LocalOnlyNotice.jsx
-@@ -2,7 +2,7 @@ import React from "react";
+@@ -3,7 +3,7 @@ import React from "react";
  import { Download, ArrowUpRight } from "lucide-react";
  import { copy } from "../lib/copy";
  
@@ -220,10 +220,10 @@ index 095d4df52ab22523d2ee4d7da5a6f40e8253b1a8..77147a24d7ac46c6e9a7cf817d8d6e31
  /**
   * Empty state for local-first pages (Limits, Skills) when viewed on the
 diff --git a/dashboard/src/components/settings/MenuBarSection.jsx b/dashboard/src/components/settings/MenuBarSection.jsx
-index eb7c2cd08c70a6e242b5d2ffbbe5c7a8518cabd8..9927b4bc36de9da4aa620a96f84382d908189e50 100644
+index 59ced6ad81f95e8c5c67f256f95166a69141a4e0..76856d917cdb530ed8d74f631f6e337603517b30 100644
 --- a/dashboard/src/components/settings/MenuBarSection.jsx
 +++ b/dashboard/src/components/settings/MenuBarSection.jsx
-@@ -164,7 +164,7 @@ export function NativeAppFooter() {
+@@ -185,7 +185,7 @@ export function NativeAppFooter() {
    const handleCheckUpdates = async () => {
      setChecking(true);
      try {
@@ -233,10 +233,10 @@ index eb7c2cd08c70a6e242b5d2ffbbe5c7a8518cabd8..9927b4bc36de9da4aa620a96f84382d9
        const data = await res.json();
        const latestVersion = data.tag_name;
 diff --git a/dashboard/src/lib/config.ts b/dashboard/src/lib/config.ts
-index e6d5cc668e53e735baba35a7b16f7bcbbf656cfb..96fa97364ecc9e974e49a53375f12142e282f20c 100644
+index 93261c6567934f69680966a4104166bd4da29482..72d15a38d00a02dc0848e4d87ad705533b50eb73 100644
 --- a/dashboard/src/lib/config.ts
 +++ b/dashboard/src/lib/config.ts
-@@ -2,7 +2,7 @@ import { getInsforgeRemoteUrl } from "./insforge-config";
+@@ -3,7 +3,7 @@ import { isLocalDashboardHost } from "./host-mode";
  
  export const STATUSPAGE_URL = "https://tokentracker.statuspage.io/";
  
@@ -246,10 +246,10 @@ index e6d5cc668e53e735baba35a7b16f7bcbbf656cfb..96fa97364ecc9e974e49a53375f12142
  // The releases page lists every asset (used for the "other platforms" link and
  // as the fallback when we can't detect the OS).
 diff --git a/dashboard/src/pages/LeaderboardProfilePage.jsx b/dashboard/src/pages/LeaderboardProfilePage.jsx
-index f4bfef9e1e597d6dd55b4f39acb63e7585590f26..6affde43b4e47070ed4e82368e790ca1762fe97b 100644
+index f0d7b78c4febd0c938d343fc92857a480c5ac81d..0a548c00c2f2fbe4d81f89a08fdf04d486c83fa5 100644
 --- a/dashboard/src/pages/LeaderboardProfilePage.jsx
 +++ b/dashboard/src/pages/LeaderboardProfilePage.jsx
-@@ -17,7 +17,7 @@ import {
+@@ -18,7 +18,7 @@ import {
    useLeaderboardProfileData,
  } from "../components/leaderboard/LeaderboardProfileModal.jsx";
  
@@ -259,23 +259,23 @@ index f4bfef9e1e597d6dd55b4f39acb63e7585590f26..6affde43b4e47070ed4e82368e790ca1
  /**
   * Standalone, shareable per-user profile page at /u/:userId. Reuses the same
 diff --git a/dashboard/src/pages/WidgetsPage.jsx b/dashboard/src/pages/WidgetsPage.jsx
-index 75689b860b5558db977cf56ef1cdfa449fc4fe30..30ef9bef9aa95708accb3888b49d389adb5ddce1 100644
+index db3f8ce09fc60ce143b42696ea618656e6bb0a94..e2a0be3ada0db952af981160d14265b4c7751259 100644
 --- a/dashboard/src/pages/WidgetsPage.jsx
 +++ b/dashboard/src/pages/WidgetsPage.jsx
-@@ -586,7 +586,7 @@ function HeaderCta() {
+@@ -601,7 +601,7 @@ function HeaderCta() {
    if (platform === "mac-web") {
      return (
-       <a
+       <Control as="a" material="tinted"
 -        href="https://github.com/xiufengsun/TokenTracker/releases/latest"
 +        href="https://github.com/FxRayHughes/TokenTracker/releases/latest"
          target="_blank"
          rel="noopener noreferrer"
          className="inline-flex h-10 items-center gap-2 rounded-lg bg-oai-black px-4 text-sm font-medium text-white no-underline transition-colors hover:bg-oai-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 focus-visible:ring-offset-2 dark:bg-white dark:text-oai-black dark:hover:bg-oai-gray-200"
 diff --git a/dashboard/src/ui/components/HeaderGithubStar.jsx b/dashboard/src/ui/components/HeaderGithubStar.jsx
-index e178d311d976cb4d80e2781dc3b43937ba6fc91a..996101d5f9f58276d202fc5699fbee1a43d0733a 100644
+index a47587e348474a271a28eb0dd96dec6e3e139765..9fee576b897a23460a2d3c79e18e9000a65caac9 100644
 --- a/dashboard/src/ui/components/HeaderGithubStar.jsx
 +++ b/dashboard/src/ui/components/HeaderGithubStar.jsx
-@@ -5,7 +5,7 @@ import { copy } from "../../lib/copy";
+@@ -6,7 +6,7 @@ import { copy } from "../../lib/copy";
  /**
   * Dashboard / marketing header: single row — icon + Star + count (matches Shell header).
   */
@@ -285,10 +285,10 @@ index e178d311d976cb4d80e2781dc3b43937ba6fc91a..996101d5f9f58276d202fc5699fbee1a
  
    useEffect(() => {
 diff --git a/dashboard/src/ui/components/Sidebar.jsx b/dashboard/src/ui/components/Sidebar.jsx
-index 736fc23a4d61c6e6b6b456913814f9ff0c3d449e..e9ec046b84280029c80a15f87a7ba3609eaae382 100644
+index c15caffafafc04e4cdae3747ab79c98c4eba8454..7e7579fb592bfc64dafcdca616988e02c1fa2c22 100644
 --- a/dashboard/src/ui/components/Sidebar.jsx
 +++ b/dashboard/src/ui/components/Sidebar.jsx
-@@ -186,7 +186,7 @@ function IconButton({ as = "button", buttonRef, title, onClick, href, children,
+@@ -191,7 +191,7 @@ function IconButton({ as = "button", buttonRef, title, onClick, href, children,
   * Refined GitHub Star pill — Linear "Free plan" style: bordered, tight, with text + count.
   * `glassChrome`: Mac 侧栏毛玻璃上：gray-500 描边 — 亮色 /20 更淡，暗色 dark:/30 保持可见。
   */

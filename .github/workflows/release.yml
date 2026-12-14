@@ -100,6 +100,12 @@ jobs:
             notes=$(mktemp)
             {
               echo "TokenTracker $tag — maplex self-hosted build."
+              if [ -f "_maplex/maplex/notes/$VERSION.md" ]; then
+                echo
+                cat "_maplex/maplex/notes/$VERSION.md"
+                echo
+                echo "## 构建信息"
+              fi
               if [ "$VERSION" != "${{ steps.ver.outputs.upstream }}" ]; then
                 echo
                 echo "maplex sub-release on top of upstream v${{ steps.ver.outputs.upstream }} (client changes only; upstream's next version still updates normally)."
